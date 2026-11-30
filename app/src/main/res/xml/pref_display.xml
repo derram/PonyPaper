@@ -36,9 +36,9 @@
             android:defaultValue="@string/pref_target_fps_default" />
         <uk.cpjsmith.ponypaper.ColorPreference
             android:key="pref_background_colour"
-            android:title="@string/pref_background_colour_title"
-            android:dialogTitle="@string/pref_background_colour_dialog"
-            android:dialogMessage="@string/pref_background_colour_summary"
+            android:title="@string/pref_background_color_title"
+            android:dialogTitle="@string/pref_background_color_dialog"
+            android:dialogMessage="@string/pref_background_color_summary"
             android:defaultValue="@integer/pref_background_colour_default" />
         <CheckBoxPreference
             android:key="pref_background"
@@ -178,9 +178,9 @@
             android:defaultValue="true" />
         <ListPreference
             android:key="pref_dream_clock_colour"
-            android:title="@string/pref_dream_clock_colour_title"
+            android:title="@string/pref_dream_clock_color_title"
             android:summary="%s"
-            android:dialogTitle="@string/pref_dream_clock_colour_dialog"
+            android:dialogTitle="@string/pref_dream_clock_color_dialog"
             android:entries="@array/pref_dream_clock_colour_entries"
             android:entryValues="@array/pref_dream_clock_colour_values"
             android:defaultValue="white"

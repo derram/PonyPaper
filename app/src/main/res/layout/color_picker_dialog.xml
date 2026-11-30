@@ -98,7 +98,7 @@
                 android:layout_width="48dp"
                 android:layout_height="wrap_content"
                 android:labelFor="@id/color_red"
-                android:text="@string/pref_background_colour_red" />
+                android:text="@string/pref_background_color_red" />
             <SeekBar
                 android:id="@+id/color_red"
                 android:layout_width="0dp"
@@ -116,7 +116,7 @@
                 android:layout_width="48dp"
                 android:layout_height="wrap_content"
                 android:labelFor="@id/color_green"
-                android:text="@string/pref_background_colour_green" />
+                android:text="@string/pref_background_color_green" />
             <SeekBar
                 android:id="@+id/color_green"
                 android:layout_width="0dp"
@@ -134,7 +134,7 @@
                 android:layout_width="48dp"
                 android:layout_height="wrap_content"
                 android:labelFor="@id/color_blue"
-                android:text="@string/pref_background_colour_blue" />
+                android:text="@string/pref_background_color_blue" />
             <SeekBar
                 android:id="@+id/color_blue"
                 android:layout_width="0dp"

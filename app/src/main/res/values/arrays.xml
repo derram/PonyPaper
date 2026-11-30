@@ -103,8 +103,8 @@
         <item>tableau</item>
     </string-array>
     <string-array name="pref_dream_clock_colour_entries">
-        <item>@string/pref_dream_clock_colour_white</item>
-        <item>@string/pref_dream_clock_colour_black</item>
+        <item>@string/pref_dream_clock_color_white</item>
+        <item>@string/pref_dream_clock_color_black</item>
     </string-array>
     <string-array name="pref_dream_clock_colour_values">
         <item>white</item>

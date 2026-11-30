@@ -36,12 +36,12 @@ public class ColorPreference extends DialogPreference {
     };
 
     static final int[] PRESET_LABEL_IDS = {
-            R.string.pref_background_colour_swatch_black,
-            R.string.pref_background_colour_swatch_grey,
-            R.string.pref_background_colour_swatch_navy,
-            R.string.pref_background_colour_swatch_forest,
-            R.string.pref_background_colour_swatch_pink,
-            R.string.pref_background_colour_swatch_white
+            R.string.pref_background_color_swatch_black,
+            R.string.pref_background_color_swatch_grey,
+            R.string.pref_background_color_swatch_navy,
+            R.string.pref_background_color_swatch_forest,
+            R.string.pref_background_color_swatch_pink,
+            R.string.pref_background_color_swatch_white
     };
 
     private int value = DEFAULT_COLOUR;
