@@ -1,6 +1,7 @@
 package uk.cpjsmith.ponypaper;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
@@ -17,9 +18,12 @@ import java.util.Locale;
  *
  * <p>Type scales with the short side of the canvas, with a larger fraction in
  * landscape so the clock reads bigger when the device is docked horizontally.
+ * {@link DreamClockLayout} multiplies that size and picks the rest point
+ * separately for each orientation.
  *
- * <p>Position drifts slowly in a Lissajous path so the same pixels are not lit
- * for hours on a docked OLED.
+ * <p>Position drifts slowly in a Lissajous path around the chosen rest point
+ * so the same pixels are not lit for hours on a docked OLED. Near an edge the
+ * drift shrinks so the text stays on the canvas.
  */
 final class DreamClock {
 
@@ -51,6 +55,7 @@ final class DreamClock {
     private Locale lastLocale = null;
     private int lastWidth = 0;
     private int lastHeight = 0;
+    private int lastScalePercent = -1;
     private boolean typefacesLoaded = false;
     /**
      * Layout offsets computed when type size changes (integer pixels). Fixed so
@@ -75,32 +80,63 @@ final class DreamClock {
     }
 
     /**
-     * Draws the clock near centre on {@code canvas}, with a slow position drift.
-     * Call after the scene so the digits sit above ponies and the background.
+     * Draws the clock on {@code canvas}, with a slow position drift around the
+     * anchor from {@code prefs}. Call after the scene so the digits sit above
+     * ponies and the background. A null {@code prefs} uses the built-in
+     * upper-centre, 100% layout.
      */
-    void draw(Canvas canvas, Context context, boolean showDate) {
+    void draw(Canvas canvas, Context context, boolean showDate, SharedPreferences prefs) {
         if (canvas == null || context == null) return;
         int width = canvas.getWidth();
         int height = canvas.getHeight();
         if (width <= 0 || height <= 0) return;
 
         ensureTypefaces(context);
-        ensureFormats(context, width, height);
+        int scalePercent = DreamClockLayout.scalePercent(prefs, width, height);
+        ensureFormats(context, width, height, scalePercent);
 
         calendar.setTimeInMillis(System.currentTimeMillis());
         String timeText = timeFormat.format(calendar.getTime());
         String dateText = showDate ? dateFormat.format(calendar.getTime()) : null;
 
-        // Rest slightly above vertical centre so legs/hooves still have room below.
-        // Slow Lissajous drift keeps the same pixels from burning in on OLED docks.
+        float blockWidth = timePaint.measureText(timeText);
+        if (dateText != null) {
+            blockWidth = Math.max(blockWidth, datePaint.measureText(dateText));
+        }
+        Paint.FontMetrics timeFm = timePaint.getFontMetrics();
+        // Distance from the time's optical centre to the ink edges. The date
+        // hangs below that centre; hiding it must not move the time.
+        float topExtent = -(timeBaselineFromCy + timeFm.ascent);
+        float bottomExtent = timeBaselineFromCy + timeFm.descent;
+        if (dateText != null) {
+            Paint.FontMetrics dateFm = datePaint.getFontMetrics();
+            bottomExtent = timeBaselineFromCy + dateBaselineOffset + dateFm.descent;
+        }
+
+        String anchor = DreamClockLayout.anchor(prefs, width, height);
+        float restCx = DreamClockLayout.restCx(width, height, anchor, blockWidth);
+        float restCy = DreamClockLayout.restCy(
+                width, height, anchor, topExtent, bottomExtent);
+
+        // Lissajous around the rest point. Amplitude shrinks near the edges
+        // so a corner clock stays on the canvas.
         long t = SystemClock.uptimeMillis();
         double phaseX = (2.0 * Math.PI * (t % DRIFT_PERIOD_X_MS)) / DRIFT_PERIOD_X_MS;
         double phaseY = (2.0 * Math.PI * (t % DRIFT_PERIOD_Y_MS)) / DRIFT_PERIOD_Y_MS;
-        float cx = width * 0.5f
-                + (float) Math.sin(phaseX) * width * DRIFT_AMPLITUDE_X;
+        float pad = DreamClockLayout.driftPad(width, height);
+        float cx = DreamClockLayout.placeAxis(
+                restCx,
+                pad + blockWidth * 0.5f,
+                width - pad - blockWidth * 0.5f,
+                (float) Math.sin(phaseX),
+                width * DRIFT_AMPLITUDE_X);
         // Cosine on Y (plus a fixed phase) fills a 2D region, not a diagonal line.
-        float cy = height * 0.42f
-                + (float) Math.cos(phaseY + Math.PI * 0.25) * height * DRIFT_AMPLITUDE_Y;
+        float cy = DreamClockLayout.placeAxis(
+                restCy,
+                pad + topExtent,
+                height - pad - bottomExtent,
+                (float) Math.cos(phaseY + Math.PI * 0.25),
+                height * DRIFT_AMPLITUDE_Y);
 
         // Pixel-align the shared origin so time and date stay a rigid block.
         // Without this, different type sizes round subpixel positions independently
@@ -140,10 +176,11 @@ final class DreamClock {
         }
     }
 
-    private void ensureFormats(Context context, int width, int height) {
+    private void ensureFormats(Context context, int width, int height, int scalePercent) {
         boolean is24 = DateFormat.is24HourFormat(context);
         Locale locale = Locale.getDefault();
-        boolean sizeChanged = width != lastWidth || height != lastHeight;
+        boolean sizeChanged = width != lastWidth || height != lastHeight
+                || scalePercent != lastScalePercent;
         boolean formatChanged = timeFormat == null
                 || is24 != last24Hour
                 || !locale.equals(lastLocale);
@@ -160,13 +197,16 @@ final class DreamClock {
         if (formatChanged || sizeChanged) {
             lastWidth = width;
             lastHeight = height;
+            lastScalePercent = scalePercent;
             // Size relative to the short side so type stays proportional on
             // phones and tablets. Landscape uses a larger fraction so the
-            // clock fills more of the docked / horizontal view.
+            // clock fills more of the docked / horizontal view. The user
+            // percent multiplies those fractions; 100 leaves them unchanged.
             float shortSide = Math.min(width, height);
             boolean landscape = width > height;
-            float timeFraction = landscape ? 0.30f : 0.18f;
-            float dateFraction = landscape ? 0.075f : 0.045f;
+            float userScale = scalePercent / 100f;
+            float timeFraction = (landscape ? 0.30f : 0.18f) * userScale;
+            float dateFraction = (landscape ? 0.075f : 0.045f) * userScale;
             float timeSize = shortSide * timeFraction;
             float dateSize = shortSide * dateFraction;
             timePaint.setTextSize(timeSize);

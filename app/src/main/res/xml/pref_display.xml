@@ -176,6 +176,12 @@
             android:summary="@string/pref_dream_show_date_summary"
             android:dependency="pref_dream_show_clock"
             android:defaultValue="true" />
+        <Preference
+            android:key="pref_dream_clock_layout"
+            android:title="@string/pref_dream_clock_layout_title"
+            android:summary="@string/pref_dream_clock_layout_summary"
+            android:dependency="pref_dream_show_clock"
+            app:fragment="uk.cpjsmith.ponypaper.DreamClockPreferencesFragment" />
         <ListPreference
             android:key="pref_dream_background_fit"
             android:title="@string/pref_dream_background_fit_title"

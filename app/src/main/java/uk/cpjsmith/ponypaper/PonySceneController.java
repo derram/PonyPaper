@@ -2765,6 +2765,15 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
             redrawIfActive();
             return;
         }
+        // Clock overlay only. Rebuilding the herd here would respawn ponies
+        // when the user changes size, anchor, or the show-clock toggles.
+        if (PREF_DREAM_SHOW_CLOCK.equals(key)
+                || PREF_DREAM_SHOW_DATE.equals(key)
+                || DreamClockLayout.isLayoutKey(key)) {
+            forceSceneRedraw = true;
+            redrawIfActive();
+            return;
+        }
         if (BackgroundFit.PREF_DREAM.equals(key)
                 || BackgroundPixelation.PREF_DREAM.equals(key)) {
             onBackgroundFitPrefChanged();
@@ -3045,7 +3054,8 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
                     }
                 }
                 if (surface.shouldShowClock()) {
-                    dreamClock.draw(c, surface.getContext(), surface.shouldShowClockDate());
+                    dreamClock.draw(c, surface.getContext(),
+                            surface.shouldShowClockDate(), prefs);
                 }
                 if (hudOn) {
                     drawDebugHud(c, prefs, canvasW, canvasH);

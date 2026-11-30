@@ -102,6 +102,66 @@
         <item>my_question</item>
         <item>tableau</item>
     </string-array>
+    <string-array name="pref_dream_clock_anchor_entries">
+        <item>@string/pref_dream_clock_anchor_top_left</item>
+        <item>@string/pref_dream_clock_anchor_top_center</item>
+        <item>@string/pref_dream_clock_anchor_top_right</item>
+        <item>@string/pref_dream_clock_anchor_upper_center</item>
+        <item>@string/pref_dream_clock_anchor_middle_left</item>
+        <item>@string/pref_dream_clock_anchor_middle_center</item>
+        <item>@string/pref_dream_clock_anchor_middle_right</item>
+        <item>@string/pref_dream_clock_anchor_bottom_left</item>
+        <item>@string/pref_dream_clock_anchor_bottom_center</item>
+        <item>@string/pref_dream_clock_anchor_bottom_right</item>
+    </string-array>
+    <string-array name="pref_dream_clock_anchor_values">
+        <item>top_left</item>
+        <item>top_center</item>
+        <item>top_right</item>
+        <item>upper_center</item>
+        <item>middle_left</item>
+        <item>middle_center</item>
+        <item>middle_right</item>
+        <item>bottom_left</item>
+        <item>bottom_center</item>
+        <item>bottom_right</item>
+    </string-array>
+    <string-array name="pref_dream_clock_scale_entries">
+        <item>50%</item>
+        <item>60%</item>
+        <item>70%</item>
+        <item>80%</item>
+        <item>90%</item>
+        <item>@string/pref_dream_clock_scale_100</item>
+        <item>110%</item>
+        <item>120%</item>
+        <item>130%</item>
+        <item>140%</item>
+        <item>150%</item>
+        <item>160%</item>
+        <item>170%</item>
+        <item>180%</item>
+        <item>190%</item>
+        <item>200%</item>
+    </string-array>
+    <string-array name="pref_dream_clock_scale_values">
+        <item>50</item>
+        <item>60</item>
+        <item>70</item>
+        <item>80</item>
+        <item>90</item>
+        <item>100</item>
+        <item>110</item>
+        <item>120</item>
+        <item>130</item>
+        <item>140</item>
+        <item>150</item>
+        <item>160</item>
+        <item>170</item>
+        <item>180</item>
+        <item>190</item>
+        <item>200</item>
+    </string-array>
     <!-- Built-in favorites for pref_waifu; Settings appends custom ponies at runtime. -->
     <string-array name="pref_waifu_entries">
         <item>None</item>

@@ -739,6 +739,10 @@ public class Settings extends AppCompatActivity
         updateLibraryFolderSummary();
     }
 
+    void bindDreamClockPreferences(PreferenceFragmentCompat fragment) {
+        activePrefs = fragment;
+    }
+
     void bindAboutPreferences(PreferenceFragmentCompat fragment) {
         activePrefs = fragment;
         setupAboutPreferences();

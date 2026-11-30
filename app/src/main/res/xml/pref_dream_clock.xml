@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <PreferenceCategory
+        android:key="pref_dream_clock_portrait_category"
+        android:title="@string/pref_dream_clock_portrait">
+        <ListPreference
+            android:key="pref_dream_clock_anchor_portrait"
+            android:title="@string/pref_dream_clock_anchor_title"
+            android:summary="%s"
+            android:dialogTitle="@string/pref_dream_clock_anchor_portrait_dialog"
+            android:entries="@array/pref_dream_clock_anchor_entries"
+            android:entryValues="@array/pref_dream_clock_anchor_values"
+            android:defaultValue="upper_center" />
+        <ListPreference
+            android:key="pref_dream_clock_scale_portrait"
+            android:title="@string/pref_dream_clock_scale_title"
+            android:summary="%s"
+            android:dialogTitle="@string/pref_dream_clock_scale_portrait_dialog"
+            android:entries="@array/pref_dream_clock_scale_entries"
+            android:entryValues="@array/pref_dream_clock_scale_values"
+            android:defaultValue="100" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:key="pref_dream_clock_landscape_category"
+        android:title="@string/pref_dream_clock_landscape">
+        <ListPreference
+            android:key="pref_dream_clock_anchor_landscape"
+            android:title="@string/pref_dream_clock_anchor_title"
+            android:summary="%s"
+            android:dialogTitle="@string/pref_dream_clock_anchor_landscape_dialog"
+            android:entries="@array/pref_dream_clock_anchor_entries"
+            android:entryValues="@array/pref_dream_clock_anchor_values"
+            android:defaultValue="upper_center" />
+        <ListPreference
+            android:key="pref_dream_clock_scale_landscape"
+            android:title="@string/pref_dream_clock_scale_title"
+            android:summary="%s"
+            android:dialogTitle="@string/pref_dream_clock_scale_landscape_dialog"
+            android:entries="@array/pref_dream_clock_scale_entries"
+            android:entryValues="@array/pref_dream_clock_scale_values"
+            android:defaultValue="100" />
+    </PreferenceCategory>
+
+</PreferenceScreen>
