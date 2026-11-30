@@ -102,6 +102,14 @@
         <item>my_question</item>
         <item>tableau</item>
     </string-array>
+    <string-array name="pref_dream_clock_colour_entries">
+        <item>@string/pref_dream_clock_colour_white</item>
+        <item>@string/pref_dream_clock_colour_black</item>
+    </string-array>
+    <string-array name="pref_dream_clock_colour_values">
+        <item>white</item>
+        <item>black</item>
+    </string-array>
     <string-array name="pref_dream_clock_anchor_entries">
         <item>@string/pref_dream_clock_anchor_top_left</item>
         <item>@string/pref_dream_clock_anchor_top_center</item>

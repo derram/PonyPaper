@@ -27,9 +27,21 @@ import java.util.Locale;
  */
 final class DreamClock {
 
+    /** Shared by portrait and landscape. {@code white} or {@code black}. */
+    static final String PREF_COLOUR = "pref_dream_clock_colour";
+    static final String COLOUR_WHITE = "white";
+    static final String COLOUR_BLACK = "black";
+
     /** Soft white; remains legible when the dream is dimmed. */
-    private static final int TEXT_COLOR = 0xE6FFFFFF;
-    private static final int SHADOW_COLOR = 0x99000000;
+    private static final int INK_WHITE = 0xE6FFFFFF;
+    private static final int HALO_DARK = 0x99000000;
+    /** Soft black, same opacity as {@link #INK_WHITE}, for light scenes. */
+    private static final int INK_BLACK = 0xE6000000;
+    /**
+     * Light halo at the same strength as {@link #HALO_DARK}, so black ink
+     * keeps a soft edge on a pale background.
+     */
+    private static final int HALO_LIGHT = 0x99FFFFFF;
 
     /** Lexend faces under {@code assets/font/}. */
     private static final String TIME_FONT_ASSET = "font/Lexend-SemiBold.ttf";
@@ -65,18 +77,21 @@ final class DreamClock {
      */
     private float timeBaselineFromCy = 0f;
     private float dateBaselineOffset = 0f;
+    /** Blur radii last applied, so a colour change can restamp the halo. */
+    private float timeShadowRadius = 8f;
+    private float dateShadowRadius = 4f;
+    private int shadowColour = HALO_DARK;
 
     DreamClock() {
-        timePaint.setColor(TEXT_COLOR);
+        timePaint.setColor(INK_WHITE);
         timePaint.setTextAlign(Paint.Align.CENTER);
         // System faces until Lexend is loaded from assets on first draw.
         timePaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        timePaint.setShadowLayer(8f, 0f, 3f, SHADOW_COLOR);
 
-        datePaint.setColor(TEXT_COLOR);
+        datePaint.setColor(INK_WHITE);
         datePaint.setTextAlign(Paint.Align.CENTER);
         datePaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
-        datePaint.setShadowLayer(4f, 0f, 2f, SHADOW_COLOR);
+        applyShadow();
     }
 
     /**
@@ -92,6 +107,7 @@ final class DreamClock {
         if (width <= 0 || height <= 0) return;
 
         ensureTypefaces(context);
+        syncInk(prefs);
         int scalePercent = DreamClockLayout.scalePercent(prefs, width, height);
         ensureFormats(context, width, height, scalePercent);
 
@@ -149,6 +165,32 @@ final class DreamClock {
         if (dateText != null) {
             canvas.drawText(dateText, cxPx, timeBaseline + dateBaselineOffset, datePaint);
         }
+    }
+
+    /**
+     * Light ink unless the preference is exactly {@link #COLOUR_BLACK}.
+     * Anything else, including a missing preference, stays white.
+     */
+    static boolean blackInk(SharedPreferences prefs) {
+        if (prefs == null) return false;
+        return COLOUR_BLACK.equals(prefs.getString(PREF_COLOUR, COLOUR_WHITE));
+    }
+
+    /** Switches fill and halo. Radii stay as last sized in {@link #ensureFormats}. */
+    private void syncInk(SharedPreferences prefs) {
+        boolean black = blackInk(prefs);
+        int ink = black ? INK_BLACK : INK_WHITE;
+        int halo = black ? HALO_LIGHT : HALO_DARK;
+        if (timePaint.getColor() == ink && shadowColour == halo) return;
+        shadowColour = halo;
+        timePaint.setColor(ink);
+        datePaint.setColor(ink);
+        applyShadow();
+    }
+
+    private void applyShadow() {
+        timePaint.setShadowLayer(timeShadowRadius, 0f, timeShadowRadius * 0.35f, shadowColour);
+        datePaint.setShadowLayer(dateShadowRadius, 0f, dateShadowRadius * 0.5f, shadowColour);
     }
 
     /**
@@ -212,10 +254,9 @@ final class DreamClock {
             timePaint.setTextSize(timeSize);
             datePaint.setTextSize(dateSize);
             // Shadow scales with type so large landscape digits keep a soft edge.
-            float timeShadow = Math.max(8f, timeSize * 0.04f);
-            float dateShadow = Math.max(4f, dateSize * 0.06f);
-            timePaint.setShadowLayer(timeShadow, 0f, timeShadow * 0.35f, SHADOW_COLOR);
-            datePaint.setShadowLayer(dateShadow, 0f, dateShadow * 0.5f, SHADOW_COLOR);
+            timeShadowRadius = Math.max(8f, timeSize * 0.04f);
+            dateShadowRadius = Math.max(4f, dateSize * 0.06f);
+            applyShadow();
             // Keep the time on one line (e.g. "12:59 PM" or "23:59").
             float maxTimeWidth = width * 0.85f;
             String sample = is24 ? "00:00" : "12:59 PM";
