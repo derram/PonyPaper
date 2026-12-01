@@ -186,6 +186,15 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
         boolean shouldShowClockDate();
 
         /**
+         * Album hash of the bitmap now on screen, or null for a flat fill.
+         * Fired when that image changes, including the start of a cross-fade
+         * (the incoming file, so the caption does not keep the outgoing name).
+         * A Tableau reveal waits until the new bitmap is actually swapped in.
+         * Wallpaper hosts ignore this.
+         */
+        default void onDisplayedBackgroundChanged(String hash) {}
+
+        /**
          * Called once when thermal emergency begins (effective status CRITICAL+).
          * Wallpaper may ignore; the dream should sleep the display
          * instead of holding a frozen screensaver.
@@ -295,6 +304,13 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
     private ArrayList<String> cycleHashes = new ArrayList<String>();
     /** Hash of the bitmap currently in {@link #background}, or null. */
     private String displayedBackgroundHash = null;
+    /**
+     * Last hash passed to {@link FrameSurface#onDisplayedBackgroundChanged}.
+     * Distinct from {@link #displayedBackgroundHash} while a Tableau reveal
+     * still has the previous bitmap on screen.
+     */
+    private boolean hasPublishedBackgroundHash = false;
+    private String publishedBackgroundHash = null;
     /** Hash of {@link #outgoingBackground} during a cycle fade, or null. */
     private String outgoingBackgroundHash = null;
     /**
@@ -809,6 +825,7 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
             } else {
                 replaceBackground(next);
             }
+            notifyDisplayedBackground();
         }
         if (pendingBackgroundFitReload) {
             pendingBackgroundFitReload = false;
@@ -868,6 +885,7 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
             lastBgCanvasW = 0;
             lastBgCanvasH = 0;
             lastBgContain = false;
+            notifyDisplayedBackground();
         }
         if (backgroundNode != null && background == null) {
             backgroundNode.discard();
@@ -937,6 +955,21 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
             lastBackgroundCycleMs = SystemClock.elapsedRealtime();
         }
         persistDreamCycleCursorIfNeeded(hash, previous, bumpCycleClock, albumWalk);
+    }
+
+    /**
+     * Tell the dream which album file is on screen. Skips a repeat of the
+     * last published hash. Call only once {@link #background} is that file —
+     * a Tableau spawn gate still shows the previous bitmap, so it publishes
+     * at cutover instead of here.
+     */
+    private void notifyDisplayedBackground() {
+        if (!isDreamHost()) return;
+        String hash = displayedBackgroundHash;
+        if (hasPublishedBackgroundHash && hashesEqual(publishedBackgroundHash, hash)) return;
+        hasPublishedBackgroundHash = true;
+        publishedBackgroundHash = hash;
+        surface.onDisplayedBackgroundChanged(hash);
     }
 
     /**
@@ -1186,6 +1219,7 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
             } else {
                 replaceBackground(readyBg);
             }
+            notifyDisplayedBackground();
         }
         forceSceneRedraw = true;
         if (pendingBackgroundFitReload && !hasPendingTableauBackground) {
@@ -1530,6 +1564,7 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
                         }
                         rememberDisplayedBackground(bgHash, pixelation, canvasW, canvasH,
                                 containFit, true, albumWalk);
+                        notifyDisplayedBackground();
                         if (active && !frozen && !thermalEmergency && surface.isDrawingEnabled()) {
                             lastFrameUptimeMs = 0;
                             drawFrame();

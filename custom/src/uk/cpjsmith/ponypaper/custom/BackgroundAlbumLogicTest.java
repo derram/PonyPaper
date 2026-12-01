@@ -34,6 +34,7 @@ public final class BackgroundAlbumLogicTest {
         failures += run("sanitizeAlbumFileName", BackgroundAlbumLogicTest::testSanitizeAlbumFileName);
         failures += run("uniqueAlbumFileName", BackgroundAlbumLogicTest::testUniqueAlbumFileName);
         failures += run("imageMagic", BackgroundAlbumLogicTest::testImageMagic);
+        failures += run("dreamCaption", BackgroundAlbumLogicTest::testDreamCaption);
         if (failures > 0) {
             System.err.println(failures + " background-album check(s) failed.");
             System.exit(1);
@@ -469,6 +470,40 @@ public final class BackgroundAlbumLogicTest {
         }
         if (!"image/jpeg".equals(BackgroundAlbumLogic.mimeForAlbumFileName("x.JPG"))) {
             throw new AssertionError("mime jpeg");
+        }
+    }
+
+    private static void testDreamCaption() {
+        List<String> hashes = Arrays.asList("aaa", "bbb", "ccc", "aaa");
+        List<String> names = Arrays.asList("sunset.png", "  ", null, "shore-2.jpg");
+        BackgroundAlbumLogic.DreamCaption named =
+                BackgroundAlbumLogic.dreamCaption(hashes, names, "aaa");
+        if (!"sunset.png".equals(named.name) || named.savedIndex != 0 || !named.visible()) {
+            throw new AssertionError("named first hash");
+        }
+        BackgroundAlbumLogic.DreamCaption blank =
+                BackgroundAlbumLogic.dreamCaption(hashes, names, "bbb");
+        if (blank.name != null || blank.savedIndex != 2 || !blank.visible()) {
+            throw new AssertionError("blank name uses 1-based index");
+        }
+        BackgroundAlbumLogic.DreamCaption unnamed =
+                BackgroundAlbumLogic.dreamCaption(hashes, names, "ccc");
+        if (unnamed.name != null || unnamed.savedIndex != 3 || !unnamed.visible()) {
+            throw new AssertionError("null name");
+        }
+        if (BackgroundAlbumLogic.dreamCaption(hashes, names, null).visible()) {
+            throw new AssertionError("null hash");
+        }
+        if (BackgroundAlbumLogic.dreamCaption(hashes, names, "missing").visible()) {
+            throw new AssertionError("not in album");
+        }
+        if (BackgroundAlbumLogic.dreamCaption(null, names, "aaa").visible()) {
+            throw new AssertionError("null album");
+        }
+        BackgroundAlbumLogic.DreamCaption shortNames =
+                BackgroundAlbumLogic.dreamCaption(hashes, Collections.singletonList("only.png"), "bbb");
+        if (shortNames.name != null || shortNames.savedIndex != 2) {
+            throw new AssertionError("names shorter than hashes");
         }
     }
 }

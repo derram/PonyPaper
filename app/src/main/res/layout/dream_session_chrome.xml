@@ -21,6 +21,34 @@
         android:src="@drawable/ic_dream_settings"
         android:visibility="invisible" />
 
+    <!--
+        Stored album filename for the image on screen. Fades with the gear.
+        Placed under the sheet so a tall sheet stays readable.
+    -->
+    <TextView
+        android:id="@+id/dream_background_caption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginStart="32dp"
+        android:layout_marginLeft="32dp"
+        android:layout_marginEnd="32dp"
+        android:layout_marginRight="32dp"
+        android:layout_marginBottom="32dp"
+        android:clickable="false"
+        android:ellipsize="middle"
+        android:focusable="false"
+        android:gravity="center"
+        android:singleLine="true"
+        android:shadowColor="#99000000"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="3"
+        android:textColor="#E6FFFFFF"
+        android:textSize="14sp"
+        android:textStyle="italic"
+        android:visibility="invisible" />
+
     <uk.cpjsmith.ponypaper.MaxWidthLinearLayout
         android:id="@+id/dream_session_sheet"
         android:layout_width="match_parent"

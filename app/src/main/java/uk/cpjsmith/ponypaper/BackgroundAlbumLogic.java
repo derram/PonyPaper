@@ -415,6 +415,62 @@ public final class BackgroundAlbumLogic {
         return null;
     }
 
+    /**
+     * Label for the dream image identified by {@code hash}.
+     *
+     * <p>{@link DreamCaption#name} is the stored album filename. A blank name
+     * leaves that null and sets {@link DreamCaption#savedIndex} to the
+     * 1-based position in {@code hashes} (same order as Saved backgrounds).
+     * A null hash, or a hash that is not in the album, is hidden — a flat
+     * fill has no file to name. The first matching hash wins.
+     */
+    public static DreamCaption dreamCaption(List<String> hashes, List<String> names, String hash) {
+        if (hash == null || hashes == null) return DreamCaption.HIDDEN;
+        int index = -1;
+        for (int i = 0; i < hashes.size(); i++) {
+            if (hash.equals(hashes.get(i))) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0) return DreamCaption.HIDDEN;
+        String name = null;
+        if (names != null && index < names.size()) {
+            name = names.get(index);
+        }
+        if (name != null) {
+            name = name.trim();
+            if (name.length() == 0) name = null;
+        }
+        if (name != null) return new DreamCaption(name, 0);
+        return new DreamCaption(null, index + 1);
+    }
+
+    /**
+     * Dream chrome label for one album image. {@link #HIDDEN} when the dream
+     * is not showing a saved background.
+     */
+    public static final class DreamCaption {
+        static final DreamCaption HIDDEN = new DreamCaption(null, 0);
+
+        /** Stored filename, or null when the member has no name. */
+        public final String name;
+        /**
+         * 1-based album position when {@link #name} is null and this image is
+         * in the album. {@code 0} when named or hidden.
+         */
+        public final int savedIndex;
+
+        private DreamCaption(String name, int savedIndex) {
+            this.name = name;
+            this.savedIndex = savedIndex;
+        }
+
+        public boolean visible() {
+            return name != null || savedIndex > 0;
+        }
+    }
+
     public static String mimeForAlbumFileName(String name) {
         if (name == null) return "application/octet-stream";
         int dot = name.lastIndexOf('.');

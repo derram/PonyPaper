@@ -59,7 +59,9 @@ import java.util.Random;
  * on tap — that would fight settings use.
  *
  * <p>Session chrome (keep-screen-on, disable-auto-dim, and mix shuffle) lives
- * only for this dream and is not written to preferences. Keep-screen-on skips
+ * only for this dream and is not written to preferences. While that chrome is
+ * up, the stored album filename of the image on screen sits in italics along
+ * the bottom and fades with the gear. A flat fill shows nothing. Keep-screen-on skips
  * the idle sleep; disable-auto-dim skips the 30s re-dim after wake.
  * Brightness stays with the host device. Thermal hard-stop still ends the dream.
  * Loading a mix (or a shuffle hop) writes the live herd the same way Settings
@@ -208,6 +210,12 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
     private float sceneDownY;
     private View chromeRoot;
     private ImageButton gearButton;
+    /** Album filename along the bottom; visible only with the gear. */
+    private TextView backgroundCaption;
+    /** Hash last published for {@link #backgroundCaption}. Null is a flat fill. */
+    private String labeledBackgroundHash;
+    /** Resolved caption, or null when {@link #labeledBackgroundHash} is not in the album. */
+    private String backgroundCaptionLabel;
     private View sessionSheet;
     private View sheetMain;
     private View sheetMixPage;
@@ -278,6 +286,9 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
                         // files / rebuilding the bag here freezes the frame thread.
                         handler.removeCallbacks(mixSidecarChangedRunnable);
                         handler.post(mixSidecarChangedRunnable);
+                    }
+                    if (BackgroundAlbum.PREF_JSON.equals(key)) {
+                        updateBackgroundCaption();
                     }
                     if (SceneMode.PREF_KEY.equals(key)
                             || SceneMode.PREF_DREAM_KEY.equals(key)) {
@@ -562,6 +573,9 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
         rootLayout = null;
         chromeRoot = null;
         gearButton = null;
+        backgroundCaption = null;
+        labeledBackgroundHash = null;
+        backgroundCaptionLabel = null;
         sessionSheet = null;
         sheetMain = null;
         sheetMixPage = null;
@@ -854,6 +868,10 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
         chromeRoot = LayoutInflater.from(this).inflate(R.layout.dream_session_chrome, rootLayout, false);
         rootLayout.addView(chromeRoot, matchParent);
         gearButton = chromeRoot.findViewById(R.id.dream_gear);
+        backgroundCaption = chromeRoot.findViewById(R.id.dream_background_caption);
+        if (backgroundCaption != null) {
+            backgroundCaption.setAlpha(0f);
+        }
         sessionSheet = chromeRoot.findViewById(R.id.dream_session_sheet);
         sheetMain = chromeRoot.findViewById(R.id.dream_sheet_main);
         sheetMixPage = chromeRoot.findViewById(R.id.dream_sheet_mix_page);
@@ -1066,6 +1084,7 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
                 .alpha(1f)
                 .setDuration(CHROME_FADE_MS)
                 .start();
+        updateBackgroundCaption();
         if (expandSheet) {
             expandSheet();
         } else {
@@ -1090,6 +1109,7 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
         if (dreaming && !exiting) {
             maybeScheduleReDim();
         }
+        hideBackgroundCaption(animate);
         if (gearButton == null) return;
         gearButton.animate().cancel();
         if (!animate || gearButton.getVisibility() != View.VISIBLE) {
@@ -1664,9 +1684,98 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
         if (gearButton != null) {
             gearButton.animate().cancel();
         }
+        if (backgroundCaption != null) {
+            backgroundCaption.animate().cancel();
+        }
         if (sessionSheet != null) {
             sessionSheet.animate().cancel();
         }
+    }
+
+    /**
+     * Album filename for {@link #labeledBackgroundHash}, matching Saved
+     * backgrounds. Null when the dream is on a flat fill or the file is not
+     * in the album.
+     */
+    private String backgroundCaptionText() {
+        if (labeledBackgroundHash == null) return null;
+        List<BackgroundAlbum.Member> members = BackgroundAlbum.membersForUi(this);
+        ArrayList<String> hashes = new ArrayList<String>(members.size());
+        ArrayList<String> names = new ArrayList<String>(members.size());
+        for (int i = 0; i < members.size(); i++) {
+            BackgroundAlbum.Member member = members.get(i);
+            hashes.add(member.hash);
+            names.add(member.name);
+        }
+        BackgroundAlbumLogic.DreamCaption caption = BackgroundAlbumLogic.dreamCaption(
+                hashes, names, labeledBackgroundHash);
+        if (!caption.visible()) return null;
+        if (caption.name != null) return caption.name;
+        return getString(R.string.pref_saved_backgrounds_item, caption.savedIndex);
+    }
+
+    /**
+     * Show or refresh the filename while session chrome is up. Hidden chrome
+     * keeps the resolved label for the next fade-in.
+     */
+    private void updateBackgroundCaption() {
+        backgroundCaptionLabel = backgroundCaptionText();
+        if (backgroundCaption == null) return;
+        boolean want = chromeVisible && backgroundCaptionLabel != null;
+        if (!want) {
+            if (!chromeVisible) return;
+            if (backgroundCaption.getVisibility() == View.VISIBLE) {
+                hideBackgroundCaption(true);
+            } else {
+                backgroundCaption.setText("");
+                backgroundCaption.setAlpha(0f);
+                backgroundCaption.setVisibility(View.INVISIBLE);
+            }
+            return;
+        }
+        backgroundCaption.setText(backgroundCaptionLabel);
+        if (backgroundCaption.getVisibility() == View.VISIBLE
+                && backgroundCaption.getAlpha() >= 1f) {
+            return;
+        }
+        backgroundCaption.animate().cancel();
+        if (backgroundCaption.getVisibility() != View.VISIBLE) {
+            backgroundCaption.setAlpha(0f);
+        }
+        backgroundCaption.setVisibility(View.VISIBLE);
+        backgroundCaption.animate()
+                .alpha(1f)
+                .setDuration(CHROME_FADE_MS)
+                .start();
+    }
+
+    private void hideBackgroundCaption(boolean animate) {
+        if (backgroundCaption == null) return;
+        backgroundCaption.animate().cancel();
+        if (!animate || backgroundCaption.getVisibility() != View.VISIBLE) {
+            backgroundCaption.setAlpha(0f);
+            backgroundCaption.setVisibility(View.INVISIBLE);
+            return;
+        }
+        backgroundCaption.animate()
+                .alpha(0f)
+                .setDuration(CHROME_FADE_MS)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (backgroundCaption == null) return;
+                        if (chromeVisible && backgroundCaptionLabel != null) return;
+                        if (backgroundCaption.getAlpha() > 0f) return;
+                        backgroundCaption.setVisibility(View.INVISIBLE);
+                    }
+                })
+                .start();
+    }
+
+    @Override
+    public void onDisplayedBackgroundChanged(String hash) {
+        labeledBackgroundHash = hash;
+        updateBackgroundCaption();
     }
 
     private void updateActive() {
