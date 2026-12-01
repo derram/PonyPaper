@@ -27,8 +27,11 @@ import org.json.JSONObject;
  * {@code album/} for add/remove via the file manager; that folder is not
  * exported.
  *
- * <p>JSON: {@link #PREF_JSON} {@code {members:[{hash,added,name}]}} in add
- * order. {@code name} is the library-folder filename when known.
+ * <p>JSON: {@link #PREF_JSON} {@code {members:[{hash,added,name,fx,fy}]}} in
+ * add order. {@code name} is the library-folder filename when known.
+ * {@code fx}/{@code fy} are optional source focal points in {@code [0, 1]}
+ * for the dream cover crop. Missing keys mean the centre. They are not
+ * written into {@code album/}.
  *
  * <p>Screensaver cycle cursor: {@link #PREF_CYCLE_LAST_HASH} and
  * {@link #PREF_CYCLE_LAST_SHOWN_ELAPSED}. {@link #PREF_DREAM_MANUAL} pins that
@@ -60,16 +63,29 @@ final class BackgroundAlbum {
         final long addedMs;
         /** Sanitized album-folder filename, or null for older records. */
         final String name;
+        /** Source point kept in frame on the dream cover crop. {@code [0, 1]}. */
+        final float focalX;
+        final float focalY;
 
         Member(String hash, long addedMs) {
             this(hash, addedMs, null);
         }
 
         Member(String hash, long addedMs, String name) {
+            this(hash, addedMs, name, BackgroundFit.FOCAL_CENTER, BackgroundFit.FOCAL_CENTER);
+        }
+
+        Member(String hash, long addedMs, String name, float focalX, float focalY) {
             this.hash = hash;
             this.addedMs = addedMs;
             this.name = name;
+            this.focalX = BackgroundFit.clampFocal(focalX);
+            this.focalY = BackgroundFit.clampFocal(focalY);
         }
+    }
+
+    private static Member renamed(Member old, String name) {
+        return new Member(old.hash, old.addedMs, name, old.focalX, old.focalY);
     }
 
     private BackgroundAlbum() {}
@@ -140,7 +156,9 @@ final class BackgroundAlbum {
                         seenNames.add(name.toLowerCase(Locale.US));
                     }
                 }
-                out.add(new Member(hash, added, name));
+                float fx = focalFromJson(o, "fx");
+                float fy = focalFromJson(o, "fy");
+                out.add(new Member(hash, added, name, fx, fy));
             }
         } catch (Exception ignored) {
         }
@@ -161,6 +179,11 @@ final class BackgroundAlbum {
                     if (m.name != null && BackgroundAlbumLogic.sanitizeAlbumFileName(m.name) != null) {
                         o.put("name", m.name);
                     }
+                    if (m.focalX != BackgroundFit.FOCAL_CENTER
+                            || m.focalY != BackgroundFit.FOCAL_CENTER) {
+                        o.put("fx", m.focalX);
+                        o.put("fy", m.focalY);
+                    }
                     arr.put(o);
                 } catch (Exception ignored) {
                 }
@@ -171,6 +194,32 @@ final class BackgroundAlbum {
             root.put("members", arr);
             prefs.edit().putString(PREF_JSON, root.toString()).commit();
         } catch (Exception ignored) {
+        }
+    }
+
+    private static float focalFromJson(JSONObject o, String key) {
+        if (o == null || key == null || !o.has(key)) return BackgroundFit.FOCAL_CENTER;
+        return BackgroundFit.clampFocal((float) o.optDouble(key, BackgroundFit.FOCAL_CENTER));
+    }
+
+    /**
+     * Store the dream cover focal for {@code hash}. No-op when the member is
+     * missing or the point is unchanged. Does not touch album image files.
+     */
+    static boolean setFocal(Context context, String hash, float fx, float fy) {
+        synchronized (LOCK) {
+            if (context == null || !BackgroundAlbumLogic.isSafeHash(hash)) return false;
+            fx = BackgroundFit.clampFocal(fx);
+            fy = BackgroundFit.clampFocal(fy);
+            SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+            ArrayList<Member> members = new ArrayList<Member>(load(prefs));
+            int i = indexByHash(members, hash);
+            if (i < 0) return false;
+            Member old = members.get(i);
+            if (old.focalX == fx && old.focalY == fy) return true;
+            members.set(i, new Member(old.hash, old.addedMs, old.name, fx, fy));
+            save(prefs, members);
+            return true;
         }
     }
 
@@ -607,7 +656,7 @@ final class BackgroundAlbum {
             String unique = BackgroundAlbumLogic.uniqueAlbumFileName(desired, taken);
             if (unique == null) continue;
             taken.add(unique);
-            members.set(i, new Member(m.hash, m.addedMs, unique));
+            members.set(i, renamed(m, unique));
             changed = true;
         }
         if (changed) {
@@ -653,7 +702,7 @@ final class BackgroundAlbum {
         if (byHash >= 0) {
             Member old = members.get(byHash);
             if (old.name == null && safeName != null) {
-                members.set(byHash, new Member(old.hash, old.addedMs, safeName));
+                members.set(byHash, renamed(old, safeName));
                 return safeName;
             }
             return old.name != null ? old.name : safeName;

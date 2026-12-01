@@ -2,6 +2,7 @@ package uk.cpjsmith.ponypaper;
 
 import android.app.AlertDialog;
 import android.app.WallpaperManager;
+import android.graphics.Bitmap;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
@@ -1877,6 +1878,7 @@ public class Settings extends AppCompatActivity
         builder.setTitle(R.string.pref_saved_backgrounds_actions_title);
         CharSequence[] actions = new CharSequence[] {
                 getString(R.string.pref_saved_backgrounds_use),
+                getString(R.string.pref_saved_backgrounds_focal),
                 getString(R.string.pref_saved_backgrounds_remove)
         };
         builder.setItems(actions, new DialogInterface.OnClickListener() {
@@ -1884,12 +1886,93 @@ public class Settings extends AppCompatActivity
                 if (which == 0) {
                     applySavedBackground(member.hash);
                 } else if (which == 1) {
+                    showBackgroundFocalEditor(member);
+                } else if (which == 2) {
                     confirmRemoveSavedBackground(member.hash, member.name);
                 }
             }
         });
         builder.setNegativeButton(R.string.dialog_cancel, null);
         builder.create().show();
+    }
+
+    private void showBackgroundFocalEditor(final BackgroundAlbum.Member member) {
+        if (member == null) return;
+        final File file = BackgroundAlbum.fileForHashOrNull(this, member.hash);
+        if (file == null) {
+            showAlertDialog(getString(R.string.pref_saved_backgrounds_focal_title),
+                    getString(R.string.pref_saved_backgrounds_focal_failed));
+            return;
+        }
+        if (!beginStorageWork()) return;
+        final int maxEdge = Math.max(1080, getResources().getDisplayMetrics().widthPixels);
+        new Thread(new Runnable() {
+            public void run() {
+                final Bitmap preview = BackgroundFocalEditor.decodePreview(file, maxEdge);
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        storageBusy = false;
+                        if (preview == null) {
+                            showAlertDialog(getString(R.string.pref_saved_backgrounds_focal_title),
+                                    getString(R.string.pref_saved_backgrounds_focal_failed));
+                            return;
+                        }
+                        presentFocalDialog(member, preview);
+                    }
+                });
+            }
+        }, "ponypaper-focal-preview").start();
+    }
+
+    private void presentFocalDialog(final BackgroundAlbum.Member member, final Bitmap preview) {
+        final BackgroundFocalEditor editor = new BackgroundFocalEditor(this);
+        editor.setBitmap(preview);
+        editor.setFocal(member.focalX, member.focalY);
+        editor.setContentDescription(getString(R.string.pref_saved_backgrounds_focal_title));
+        int pad = (int) TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, 16f, getResources().getDisplayMetrics());
+        TextView hint = new TextView(this);
+        hint.setText(R.string.pref_saved_backgrounds_focal_message);
+        hint.setPadding(pad, pad, pad, pad / 2);
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.addView(hint);
+        column.addView(editor, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        String title = member.name != null && member.name.length() > 0
+                ? member.name
+                : getString(R.string.pref_saved_backgrounds_focal_title);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle(title);
+        builder.setView(column);
+        builder.setPositiveButton(R.string.dialog_save, new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface dialog, int which) {
+                BackgroundAlbum.setFocal(Settings.this, member.hash,
+                        editor.getFocalX(), editor.getFocalY());
+            }
+        });
+        builder.setNegativeButton(R.string.dialog_cancel, null);
+        builder.setNeutralButton(R.string.pref_saved_backgrounds_focal_center, null);
+        final AlertDialog dialog = builder.create();
+        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
+            public void onShow(DialogInterface shown) {
+                android.widget.Button center = dialog.getButton(DialogInterface.BUTTON_NEUTRAL);
+                if (center == null) return;
+                center.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        editor.setFocal(BackgroundFit.FOCAL_CENTER, BackgroundFit.FOCAL_CENTER);
+                    }
+                });
+            }
+        });
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            public void onDismiss(DialogInterface shown) {
+                editor.setBitmap(null);
+                if (!preview.isRecycled()) preview.recycle();
+            }
+        });
+        dialog.show();
     }
 
     private void applySavedBackground(final String hash) {

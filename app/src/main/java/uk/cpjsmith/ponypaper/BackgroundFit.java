@@ -21,8 +21,18 @@ public final class BackgroundFit {
     public static final String CONTAIN = "contain";
     /** Snap contain → cover when unused bars are this fraction of the long edge. */
     public static final float SNAP_BAR_FRACTION = 0.08f;
+    /** Source point kept in frame when an album image has no saved focal point. */
+    public static final float FOCAL_CENTER = 0.5f;
 
     private BackgroundFit() {}
+
+    /** Clamp a source focal into {@code [0, 1]}. NaN becomes {@link #FOCAL_CENTER}. */
+    public static float clampFocal(float value) {
+        if (value != value) return FOCAL_CENTER;
+        if (value < 0f) return 0f;
+        if (value > 1f) return 1f;
+        return value;
+    }
 
     /**
      * {@code true} to prefer contain. Missing/unknown values use contain on the
@@ -98,6 +108,78 @@ public final class BackgroundFit {
         int left = Math.round((canvasW - dstW) * ox);
         int top = Math.round((canvasH - dstH) * oy);
         out.set(left, top, left + dstW, top + dstH);
+    }
+
+    /**
+     * Cover crop that keeps source point {@code (fx, fy)} on the canvas
+     * centre, then clamped so the dest still covers the canvas. {@code 0.5}
+     * matches centred {@link #layout}. This is not overflow alignment:
+     * {@code fx} {@code 0.25} is a point a quarter of the way across the
+     * image, not {@code xOffset} {@code 0.25}.
+     *
+     * <p>Contain (including a contain that does not snap) stays centred.
+     * A thin-bar snap to cover uses the focal point.
+     */
+    public static void layoutFocal(int srcW, int srcH, int canvasW, int canvasH,
+            boolean wantContain, float fx, float fy, Dest out) {
+        if (out == null) return;
+        if (srcW <= 0 || srcH <= 0 || canvasW <= 0 || canvasH <= 0) {
+            out.set(0, 0, Math.max(1, canvasW), Math.max(1, canvasH));
+            return;
+        }
+        if (!useCover(wantContain, srcW, srcH, canvasW, canvasH)) {
+            layout(srcW, srcH, canvasW, canvasH, true, FOCAL_CENTER, FOCAL_CENTER, out);
+            return;
+        }
+        float scale = fittedScale(true, srcW, srcH, canvasW, canvasH);
+        int dstW = Math.max(1, Math.round(srcW * scale));
+        int dstH = Math.max(1, Math.round(srcH * scale));
+        int left = focalOrigin(canvasW, dstW, fx);
+        int top = focalOrigin(canvasH, dstH, fy);
+        out.set(left, top, left + dstW, top + dstH);
+    }
+
+    /**
+     * Cover origin for one axis so {@code focal} lands on the canvas centre,
+     * clamped into the range that still covers {@code canvas}.
+     */
+    public static int focalOrigin(int canvas, int dest, float focal) {
+        if (dest == canvas) return 0;
+        int raw = Math.round(canvas * FOCAL_CENTER - dest * clampFocal(focal));
+        return oledClampOrigin(raw, canvas, dest);
+    }
+
+    /**
+     * Source focal that places {@code origin} on this axis. Inverse of
+     * {@link #focalOrigin} after clamp, so a point already on the cover edge
+     * stays the point the canvas centre is showing.
+     */
+    public static float focalForOrigin(int origin, int canvas, int dest) {
+        if (dest <= 0) return FOCAL_CENTER;
+        return clampFocal((canvas * FOCAL_CENTER - origin) / (float) dest);
+    }
+
+    /**
+     * Drag a cover crop by {@code dx}/{@code dy} canvas pixels. Positive
+     * {@code dx} moves the image right (the centred point moves left in the
+     * source). Contain axes and axes with no slack stay put. Writes the new
+     * point into {@code out} as {@code [fx, fy]}.
+     */
+    public static void panFocal(int srcW, int srcH, int canvasW, int canvasH,
+            float fx, float fy, float dx, float dy, float[] out) {
+        if (out == null || out.length < 2) return;
+        Dest dest = new Dest();
+        layoutFocal(srcW, srcH, canvasW, canvasH, false, fx, fy, dest);
+        out[0] = fx;
+        out[1] = fy;
+        if (dest.width() != canvasW) {
+            int left = oledClampOrigin(dest.left + Math.round(dx), canvasW, dest.width());
+            out[0] = focalForOrigin(left, canvasW, dest.width());
+        }
+        if (dest.height() != canvasH) {
+            int top = oledClampOrigin(dest.top + Math.round(dy), canvasH, dest.height());
+            out[1] = focalForOrigin(top, canvasH, dest.height());
+        }
     }
 
     /**

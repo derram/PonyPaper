@@ -26,6 +26,7 @@ import android.view.SurfaceHolder;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 
 /**
@@ -255,6 +256,11 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
      */
     private boolean pendingTableauBackgroundFade = false;
     /**
+     * Album/live hash of the bitmap under a Tableau fade, captured before
+     * {@link #rememberDisplayedBackground} advances {@link #displayedBackgroundHash}.
+     */
+    private String pendingOutgoingBackgroundHash = null;
+    /**
      * True after a Tableau herd is installed until its first full-opacity
      * reveal frame (spawn gate + optional fade).
      */
@@ -289,6 +295,13 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
     private ArrayList<String> cycleHashes = new ArrayList<String>();
     /** Hash of the bitmap currently in {@link #background}, or null. */
     private String displayedBackgroundHash = null;
+    /** Hash of {@link #outgoingBackground} during a cycle fade, or null. */
+    private String outgoingBackgroundHash = null;
+    /**
+     * Dream cover focals keyed by album hash. Missing entries use the centre.
+     * The home wallpaper ignores this and keeps launcher parallax.
+     */
+    private final HashMap<String, float[]> backgroundFocals = new HashMap<String, float[]>();
     /**
      * {@link SystemClock#elapsedRealtime()} of the last dream album install.
      * Seeded from the persisted cursor on {@link #start()} so remaining wait
@@ -559,6 +572,7 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
         applyTargetFps(getPreferences());
         applyBackgroundColour(getPreferences(), true);
         refreshCycleHashes();
+        refreshBackgroundFocals(getPreferences());
         seedDreamCycleClock();
         registerPowerReceivers();
         registerThermalListener();
@@ -592,6 +606,8 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
         dropHerd();
         recycleDisplayedBackground();
         displayedBackgroundHash = null;
+        outgoingBackgroundHash = null;
+        backgroundFocals.clear();
         lastBackgroundCycleMs = 0;
         cycleLoadInFlight = false;
         loadingAlbumHash = null;
@@ -752,6 +768,7 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
         }
         hasPendingTableauBackground = false;
         pendingTableauBackgroundFade = false;
+        pendingOutgoingBackgroundHash = null;
     }
 
     private void clearTableauReveal() {
@@ -783,10 +800,12 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
             hasPendingTableauBackground = false;
             boolean fade = pendingTableauBackgroundFade;
             pendingTableauBackgroundFade = false;
+            String outgoingHash = pendingOutgoingBackgroundHash;
+            pendingOutgoingBackgroundHash = null;
             Bitmap next = pendingTableauBackground;
             pendingTableauBackground = null;
             if (fade) {
-                installCycledBackground(next);
+                installCycledBackground(next, outgoingHash);
             } else {
                 replaceBackground(next);
             }
@@ -825,6 +844,7 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
     private void clearBackgroundFade() {
         Bitmap old = outgoingBackground;
         outgoingBackground = null;
+        outgoingBackgroundHash = null;
         backgroundFadeStartMs = 0;
         if (old != null && old != background && !old.isRecycled()) {
             old.recycle();
@@ -859,7 +879,7 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
      * Dream album install: keep {@code old} under {@code next} and fade, or
      * snap when there is no previous image or Berry Punch fill is translucent.
      */
-    private void installCycledBackground(Bitmap next) {
+    private void installCycledBackground(Bitmap next, String outgoingHash) {
         if (next == null) return;
         boolean hasPrevious = background != null && !background.isRecycled()
                 && background != next;
@@ -871,6 +891,7 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
                 && outgoingBackground != next && !outgoingBackground.isRecycled()) {
             outgoingBackground.recycle();
         }
+        outgoingBackgroundHash = outgoingHash;
         outgoingBackground = background;
         background = next;
         backgroundFadeStartMs = SystemClock.uptimeMillis();
@@ -1130,6 +1151,7 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
         // Decide before rememberDisplayedBackground updates the hash. A herd
         // rebuild while the new album is decoding still has the previous
         // bitmap up — often the live wallpaper — and that handoff should fade.
+        String previousHash = displayedBackgroundHash;
         boolean fadeBg = shouldCrossfadeInstalledBackground(readyBg, bgHash);
         if (readyBg != null) {
             rememberDisplayedBackground(bgHash, pixelation, canvasW, canvasH,
@@ -1151,6 +1173,7 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
             pendingTableauBackground = readyBg;
             hasPendingTableauBackground = true;
             pendingTableauBackgroundFade = fadeBg;
+            pendingOutgoingBackgroundHash = fadeBg ? previousHash : null;
             armTableauReveal();
         } else {
             tableauHerd = false;
@@ -1159,7 +1182,7 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
             clearOutgoingHerd();
             clearTableauReveal();
             if (fadeBg) {
-                installCycledBackground(readyBg);
+                installCycledBackground(readyBg, previousHash);
             } else {
                 replaceBackground(readyBg);
             }
@@ -1393,6 +1416,25 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
         cycleHashes = BackgroundAlbum.presentHashes(appContext);
     }
 
+    /** Dream album focals. The wallpaper draw path does not read this map. */
+    private void refreshBackgroundFocals(SharedPreferences prefs) {
+        backgroundFocals.clear();
+        List<BackgroundAlbum.Member> members = BackgroundAlbum.load(prefs);
+        for (int i = 0; i < members.size(); i++) {
+            BackgroundAlbum.Member member = members.get(i);
+            if (backgroundFocals.containsKey(member.hash)) continue;
+            backgroundFocals.put(member.hash,
+                    new float[] { member.focalX, member.focalY });
+        }
+    }
+
+    private float focalComponent(String hash, boolean vertical) {
+        if (hash == null) return BackgroundFit.FOCAL_CENTER;
+        float[] point = backgroundFocals.get(hash);
+        if (point == null) return BackgroundFit.FOCAL_CENTER;
+        return vertical ? point[1] : point[0];
+    }
+
     /**
      * Background-only decode when recovering from software-canvas fallback
      * (HARDWARE backgrounds were recycled). Does not rebuild the pony herd.
@@ -1480,10 +1522,11 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
                             lastBackgroundCycleMs = SystemClock.elapsedRealtime();
                             return;
                         }
+                        String previousHash = displayedBackgroundHash;
                         if (hashesEqual(bgHash, displayedBackgroundHash)) {
                             replaceBackground(readyBg);
                         } else {
-                            installCycledBackground(readyBg);
+                            installCycledBackground(readyBg, previousHash);
                         }
                         rememberDisplayedBackground(bgHash, pixelation, canvasW, canvasH,
                                 containFit, true, albumWalk);
@@ -1694,12 +1737,19 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
     /**
      * Fitted dest, then dream-only integer pan when {@code oledShift} is set.
      * Wallpaper parallax is {@code xOffset}/{@code yOffset} on cover only.
+     * The dream ignores those and anchors cover on {@code focalHash}.
      */
     private void layoutBackgroundDest(int srcW, int srcH, int canvasW, int canvasH,
-            boolean wantContain, float xOffset, float yOffset, boolean oledShift,
-            long uptimeMs, Rect out) {
-        BackgroundFit.layout(srcW, srcH, canvasW, canvasH, wantContain,
-                xOffset, yOffset, bgLayout);
+            boolean wantContain, float xOffset, float yOffset, String focalHash,
+            boolean oledShift, long uptimeMs, Rect out) {
+        if (isDreamHost()) {
+            BackgroundFit.layoutFocal(srcW, srcH, canvasW, canvasH, wantContain,
+                    focalComponent(focalHash, false), focalComponent(focalHash, true),
+                    bgLayout);
+        } else {
+            BackgroundFit.layout(srcW, srcH, canvasW, canvasH, wantContain,
+                    xOffset, yOffset, bgLayout);
+        }
         if (oledShift) {
             DreamOledShift.apply(canvasW, canvasH, bgLayout, uptimeMs);
         }
@@ -1726,12 +1776,12 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
         boolean needFill = !opaqueFill || drawBg == null;
         if (!needFill && fadeFrom != null
                 && !backgroundDestFills(fadeFrom, canvasW, canvasH, wantContain,
-                        xOffset, yOffset, oledShift, now)) {
+                        xOffset, yOffset, outgoingBackgroundHash, oledShift, now)) {
             needFill = true;
         }
         if (!needFill && drawBg != null
                 && !backgroundDestFills(drawBg, canvasW, canvasH, wantContain,
-                        xOffset, yOffset, oledShift, now)) {
+                        xOffset, yOffset, displayedBackgroundHash, oledShift, now)) {
             needFill = true;
         }
         if (needFill) {
@@ -1739,25 +1789,26 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
         }
         if (fadeFrom != null) {
             drawFittedBitmap(c, fadeFrom, paint, true, canvasW, canvasH, wantContain,
-                    xOffset, yOffset, oledShift, now);
+                    xOffset, yOffset, outgoingBackgroundHash, oledShift, now);
             if (drawBg != null && incomingAlpha > 0) {
                 fadePaint.setAlpha(incomingAlpha);
                 drawFittedBitmap(c, drawBg, fadePaint, false, canvasW, canvasH,
-                        wantContain, xOffset, yOffset, oledShift, now);
+                        wantContain, xOffset, yOffset, displayedBackgroundHash,
+                        oledShift, now);
             }
             return;
         }
         if (drawBg != null) {
             drawFittedBitmap(c, drawBg, paint, true, canvasW, canvasH, wantContain,
-                    xOffset, yOffset, oledShift, now);
+                    xOffset, yOffset, displayedBackgroundHash, oledShift, now);
         }
     }
 
     private boolean backgroundDestFills(Bitmap bmp, int canvasW, int canvasH,
-            boolean wantContain, float xOffset, float yOffset, boolean oledShift,
-            long now) {
+            boolean wantContain, float xOffset, float yOffset, String focalHash,
+            boolean oledShift, long now) {
         layoutBackgroundDest(bmp.getWidth(), bmp.getHeight(), canvasW, canvasH,
-                wantContain, xOffset, yOffset, oledShift, now, tmpDst);
+                wantContain, xOffset, yOffset, focalHash, oledShift, now, tmpDst);
         return tmpDst.left <= 0 && tmpDst.top <= 0
                 && tmpDst.right >= canvasW && tmpDst.bottom >= canvasH;
     }
@@ -1768,9 +1819,9 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
      */
     private void drawFittedBitmap(Canvas c, Bitmap bmp, Paint p, boolean useNode,
             int canvasW, int canvasH, boolean wantContain, float xOffset, float yOffset,
-            boolean oledShift, long now) {
+            String focalHash, boolean oledShift, long now) {
         layoutBackgroundDest(bmp.getWidth(), bmp.getHeight(), canvasW, canvasH,
-                wantContain, xOffset, yOffset, oledShift, now, tmpDst);
+                wantContain, xOffset, yOffset, focalHash, oledShift, now, tmpDst);
         if (useNode && backgroundNode != null && c.isHardwareAccelerated()) {
             backgroundNode.update(bmp, tmpDst.width(), tmpDst.height(), p);
             backgroundNode.setTranslation(tmpDst.left, tmpDst.top);
@@ -2582,9 +2633,14 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
         }
         if (BackgroundAlbum.PREF_JSON.equals(key)) {
             refreshCycleHashes();
+            refreshBackgroundFocals(prefs);
             if (pendingAlbumHash != null
                     && !cycleHashes.contains(pendingAlbumHash)) {
                 pendingAlbumHash = null;
+            }
+            if (isDreamHost()) {
+                forceSceneRedraw = true;
+                redrawIfActive();
             }
             return;
         }
@@ -2993,7 +3049,8 @@ public class PonySceneController implements SharedPreferences.OnSharedPreference
                 && prefs.getBoolean(PREF_DREAM_OLED_SHIFT, true);
         if (background != null && !background.isRecycled() && frameW > 0 && frameH > 0) {
             layoutBackgroundDest(background.getWidth(), background.getHeight(),
-                    frameW, frameH, containFit, xOffset, yOffset, oledShift, now, tmpDst);
+                    frameW, frameH, containFit, xOffset, yOffset,
+                    displayedBackgroundHash, oledShift, now, tmpDst);
             if (tmpDst.left != lastBgDestLeft || tmpDst.top != lastBgDestTop) {
                 contentDirty = true;
             }

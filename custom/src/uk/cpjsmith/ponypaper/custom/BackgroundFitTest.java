@@ -31,6 +31,16 @@ public final class BackgroundFitTest {
                 BackgroundFitTest::testOledContainPanStaysOnCanvas);
         failures += run("oledCoverPanStaysCovering",
                 BackgroundFitTest::testOledCoverPanStaysCovering);
+        failures += run("focalCenterMatchesLayout",
+                BackgroundFitTest::testFocalCenterMatchesLayout);
+        failures += run("focalIsNotOverflowAlignment",
+                BackgroundFitTest::testFocalIsNotOverflowAlignment);
+        failures += run("focalContainStaysCentered",
+                BackgroundFitTest::testFocalContainStaysCentered);
+        failures += run("focalSnapUsesPoint", BackgroundFitTest::testFocalSnapUsesPoint);
+        failures += run("focalNanIsCenter", BackgroundFitTest::testFocalNanIsCenter);
+        failures += run("panFocalMovesThenClamps",
+                BackgroundFitTest::testPanFocalMovesThenClamps);
         if (failures > 0) {
             System.err.println(failures + " background-fit check(s) failed.");
             System.exit(1);
@@ -279,6 +289,128 @@ public final class BackgroundFitTest {
         }
         if (BackgroundFit.oledClampOrigin(canvas - dest - 1, canvas, dest) != canvas - dest) {
             throw new AssertionError("clamp min");
+        }
+    }
+
+    /** Centred focal matches the existing cover layout. */
+    private static void testFocalCenterMatchesLayout() {
+        BackgroundFit.Dest layout = new BackgroundFit.Dest();
+        BackgroundFit.Dest focal = new BackgroundFit.Dest();
+        BackgroundFit.layout(1920, 1080, 1080, 1920, false, 0.5f, 0.5f, layout);
+        BackgroundFit.layoutFocal(1920, 1080, 1080, 1920, false, 0.5f, 0.5f, focal);
+        if (layout.left != focal.left || layout.top != focal.top
+                || layout.right != focal.right || layout.bottom != focal.bottom) {
+            throw new AssertionError("focal center " + focal.left + "," + focal.top
+                    + " layout " + layout.left + "," + layout.top);
+        }
+        if (!focal.fillsCanvas(1080, 1920)) {
+            throw new AssertionError("fills");
+        }
+    }
+
+    /**
+     * A source point a quarter of the way across is not the same as overflow
+     * alignment 0.25. Both still cover the canvas.
+     */
+    private static void testFocalIsNotOverflowAlignment() {
+        BackgroundFit.Dest focal = new BackgroundFit.Dest();
+        BackgroundFit.Dest align = new BackgroundFit.Dest();
+        BackgroundFit.layoutFocal(1920, 1080, 1080, 1920, false, 0.25f, 0.5f, focal);
+        BackgroundFit.layout(1920, 1080, 1080, 1920, false, 0.25f, 0.5f, align);
+        if (focal.left == align.left) {
+            throw new AssertionError("focal matched overflow alignment " + focal.left);
+        }
+        if (!focal.fillsCanvas(1080, 1920) || !align.fillsCanvas(1080, 1920)) {
+            throw new AssertionError("fills");
+        }
+        int centered = Math.round(1080 * 0.5f - focal.width() * 0.25f);
+        int clamped = BackgroundFit.oledClampOrigin(centered, 1080, focal.width());
+        if (focal.left != clamped) {
+            throw new AssertionError("left " + focal.left + " expected " + clamped);
+        }
+    }
+
+    /** Contain letterboxing ignores the focal point. */
+    private static void testFocalContainStaysCentered() {
+        BackgroundFit.Dest edge = new BackgroundFit.Dest();
+        BackgroundFit.Dest center = new BackgroundFit.Dest();
+        BackgroundFit.layoutFocal(1080, 1920, 2560, 1600, true, 0f, 0f, edge);
+        BackgroundFit.layoutFocal(1080, 1920, 2560, 1600, true, 0.5f, 0.5f, center);
+        if (edge.left != center.left || edge.top != center.top) {
+            throw new AssertionError("contain moved");
+        }
+        if (edge.fillsCanvas(2560, 1600)) {
+            throw new AssertionError("should letterbox");
+        }
+    }
+
+    /** Thin-bar snap becomes cover and then honours the focal point. */
+    private static void testFocalSnapUsesPoint() {
+        int srcW = 1920;
+        int srcH = 1080;
+        int canvasW = 2560;
+        int canvasH = 1600;
+        if (!BackgroundFit.useCover(true, srcW, srcH, canvasW, canvasH)) {
+            throw new AssertionError("expected snap");
+        }
+        BackgroundFit.Dest left = new BackgroundFit.Dest();
+        BackgroundFit.Dest mid = new BackgroundFit.Dest();
+        BackgroundFit.layoutFocal(srcW, srcH, canvasW, canvasH, true, 0f, 0.5f, left);
+        BackgroundFit.layoutFocal(srcW, srcH, canvasW, canvasH, true, 0.5f, 0.5f, mid);
+        if (left.left == mid.left) {
+            throw new AssertionError("snap ignored focal");
+        }
+        if (!left.fillsCanvas(canvasW, canvasH) || !mid.fillsCanvas(canvasW, canvasH)) {
+            throw new AssertionError("fills");
+        }
+    }
+
+    private static void testFocalNanIsCenter() {
+        BackgroundFit.Dest nan = new BackgroundFit.Dest();
+        BackgroundFit.Dest center = new BackgroundFit.Dest();
+        BackgroundFit.layoutFocal(1920, 1080, 1080, 1920, false, Float.NaN, Float.NaN, nan);
+        BackgroundFit.layoutFocal(1920, 1080, 1080, 1920, false, 0.5f, 0.5f, center);
+        if (nan.left != center.left || nan.top != center.top) {
+            throw new AssertionError("nan " + nan.left + "," + nan.top);
+        }
+        if (BackgroundFit.clampFocal(Float.NaN) != 0.5f) {
+            throw new AssertionError("clamp");
+        }
+    }
+
+    /** A rightward drag shifts the centred point left, and the edge stops. */
+    private static void testPanFocalMovesThenClamps() {
+        float[] moved = new float[2];
+        BackgroundFit.panFocal(1920, 1080, 1080, 1920, 0.5f, 0.5f, 80f, 0f, moved);
+        if (!(moved[0] < 0.5f)) {
+            throw new AssertionError("fx " + moved[0]);
+        }
+        if (moved[1] != 0.5f) {
+            throw new AssertionError("fy " + moved[1]);
+        }
+        BackgroundFit.Dest dest = new BackgroundFit.Dest();
+        BackgroundFit.layoutFocal(1920, 1080, 1080, 1920, false, moved[0], moved[1], dest);
+        if (!dest.fillsCanvas(1080, 1920)) {
+            throw new AssertionError("fills");
+        }
+        float[] edge = new float[2];
+        BackgroundFit.panFocal(1920, 1080, 1080, 1920, 0.5f, 0.5f, 100000f, 0f, edge);
+        float[] again = new float[2];
+        BackgroundFit.panFocal(1920, 1080, 1080, 1920, edge[0], edge[1], 100000f, 0f, again);
+        if (again[0] != edge[0] || again[1] != edge[1]) {
+            throw new AssertionError("edge drifted " + again[0] + " vs " + edge[0]);
+        }
+        if (again[0] < 0f || again[0] > 1f) {
+            throw new AssertionError("range " + again[0]);
+        }
+        BackgroundFit.panFocal(1920, 1080, 1920, 1080, 0.2f, 0.8f, 40f, -30f, again);
+        if (again[0] != 0.2f || again[1] != 0.8f) {
+            throw new AssertionError("matching aspect moved " + again[0] + "," + again[1]);
+        }
+        BackgroundFit.Dest full = new BackgroundFit.Dest();
+        BackgroundFit.layoutFocal(1920, 1080, 1920, 1080, false, 0.2f, 0.8f, full);
+        if (full.left != 0 || full.top != 0) {
+            throw new AssertionError("matching aspect shifted " + full.left + "," + full.top);
         }
     }
 }

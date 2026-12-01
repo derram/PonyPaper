@@ -175,6 +175,11 @@
     <string name="pref_saved_backgrounds_empty_message">Select a background image to save it, or long-press Select background to add several without changing the wallpaper.</string>
     <string name="pref_saved_backgrounds_actions_title">Saved background</string>
     <string name="pref_saved_backgrounds_use">Use as wallpaper</string>
+    <string name="pref_saved_backgrounds_focal">Set focal point</string>
+    <string name="pref_saved_backgrounds_focal_title">Focal point</string>
+    <string name="pref_saved_backgrounds_focal_message">Drag the picture. The screen saver keeps this point in frame when the image is cropped.</string>
+    <string name="pref_saved_backgrounds_focal_center">Center</string>
+    <string name="pref_saved_backgrounds_focal_failed">Could not open that saved background.</string>
     <string name="pref_saved_backgrounds_remove">Remove from album</string>
     <string name="pref_saved_backgrounds_remove_title">Remove saved background?</string>
     <string name="pref_saved_backgrounds_remove_message">This does not change the live wallpaper image unless you clear that separately. If a library folder is linked, the file is also removed from the album folder.</string>
