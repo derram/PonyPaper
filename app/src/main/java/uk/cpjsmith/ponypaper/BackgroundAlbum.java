@@ -82,6 +82,12 @@ final class BackgroundAlbum {
             this.focalX = BackgroundFit.clampFocal(focalX);
             this.focalY = BackgroundFit.clampFocal(focalY);
         }
+
+        /** True when the dream crop is not the default centre. */
+        boolean hasCustomFocal() {
+            return focalX != BackgroundFit.FOCAL_CENTER
+                    || focalY != BackgroundFit.FOCAL_CENTER;
+        }
     }
 
     private static Member renamed(Member old, String name) {

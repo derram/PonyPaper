@@ -1850,17 +1850,23 @@ public class Settings extends AppCompatActivity
         String current = BackgroundAlbum.wallpaperHash(prefs);
         CharSequence[] labels = new CharSequence[members.size()];
         for (int i = 0; i < members.size(); i++) {
-            boolean wallpaper = members.get(i).hash.equals(current);
-            String name = members.get(i).name;
+            BackgroundAlbum.Member member = members.get(i);
+            boolean wallpaper = member.hash.equals(current);
+            String name = member.name;
+            String label;
             if (name != null && name.length() > 0) {
-                labels[i] = getString(wallpaper
+                label = getString(wallpaper
                         ? R.string.pref_saved_backgrounds_item_named_current
                         : R.string.pref_saved_backgrounds_item_named, name);
             } else {
-                labels[i] = getString(wallpaper
+                label = getString(wallpaper
                         ? R.string.pref_saved_backgrounds_item_current
                         : R.string.pref_saved_backgrounds_item, i + 1);
             }
+            if (member.hasCustomFocal()) {
+                label = getString(R.string.pref_saved_backgrounds_item_focal, label);
+            }
+            labels[i] = label;
         }
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         builder.setTitle(R.string.pref_saved_backgrounds_dialog);
