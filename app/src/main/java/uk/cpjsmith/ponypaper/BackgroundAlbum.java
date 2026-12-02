@@ -30,8 +30,9 @@ import org.json.JSONObject;
  * <p>JSON: {@link #PREF_JSON} {@code {members:[{hash,added,name,fx,fy}]}} in
  * add order. {@code name} is the library-folder filename when known.
  * {@code fx}/{@code fy} are optional source focal points in {@code [0, 1]}
- * for the dream cover crop. Missing keys mean the centre. They are not
- * written into {@code album/}.
+ * for the dream cover crop. Missing keys mean the centre. The same points
+ * are mirrored in {@code album/ponypaper-focals.json} when a library folder
+ * is linked. Centre values are omitted from the prefs JSON.
  *
  * <p>Screensaver cycle cursor: {@link #PREF_CYCLE_LAST_HASH} and
  * {@link #PREF_CYCLE_LAST_SHOWN_ELAPSED}. {@link #PREF_DREAM_MANUAL} pins that
@@ -54,6 +55,10 @@ final class BackgroundAlbum {
      * instead of the live wallpaper slot. Hidden; not a settings key.
      */
     static final String PREF_DREAM_MANUAL = "pref_backgrounds_dream_manual";
+    /** Mtime of the focal sidecar last applied or written. Hidden. */
+    static final String PREF_FOCALS_SYNCED_MS = "pref_focals_synced_ms";
+    /** A Settings focal edit that has not yet been written into {@code album/}. */
+    static final String PREF_FOCALS_DIRTY = "pref_focals_dirty";
     static final String DIR_NAME = "backgrounds";
 
     private static final Object LOCK = new Object();
@@ -211,8 +216,11 @@ final class BackgroundAlbum {
     /**
      * Store the dream cover focal for {@code hash}. No-op when the member is
      * missing or the point is unchanged. Does not touch album image files.
+     * Writes the changed point into {@code album/ponypaper-focals.json} when
+     * a library folder is linked. A failed write stays dirty for the next sync.
      */
     static boolean setFocal(Context context, String hash, float fx, float fy) {
+        boolean changed = false;
         synchronized (LOCK) {
             if (context == null || !BackgroundAlbumLogic.isSafeHash(hash)) return false;
             fx = BackgroundFit.clampFocal(fx);
@@ -225,7 +233,87 @@ final class BackgroundAlbum {
             if (old.focalX == fx && old.focalY == fy) return true;
             members.set(i, new Member(old.hash, old.addedMs, old.name, fx, fy));
             save(prefs, members);
-            return true;
+            prefs.edit().putBoolean(PREF_FOCALS_DIRTY, true).commit();
+            changed = true;
+        }
+        if (changed) CustomStorage.publishFocalSidecar(context);
+        return changed;
+    }
+
+    /** What {@link #planLibraryFocals} wants done to the sidecar file. */
+    static final class FocalSyncPlan {
+        final String writeText;
+
+        FocalSyncPlan(String writeText) {
+            this.writeText = writeText;
+        }
+    }
+
+    /**
+     * Compare album focals with the sidecar text and update prefs when the
+     * file is newer. Does not write the file. Call
+     * {@link #noteFocalsWritten} after a successful write of {@link FocalSyncPlan#writeText}.
+     *
+     * @param filePresent the sidecar name exists in {@code album/}
+     * @param fileUnusable the file exists but could not be read; it is left as it is
+     */
+    static FocalSyncPlan planLibraryFocals(Context context, String text, long mtime,
+            boolean filePresent, boolean fileUnusable) {
+        synchronized (LOCK) {
+            if (context == null) return new FocalSyncPlan(null);
+            SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+            List<Member> members = load(prefs);
+            boolean dirty = prefs.getBoolean(PREF_FOCALS_DIRTY, false);
+            long synced = prefs.getLong(PREF_FOCALS_SYNCED_MS, 0L);
+            boolean newer = filePresent && !fileUnusable
+                    && BackgroundAlbumLogic.sidecarIsNewer(mtime, synced);
+            boolean anyCustom = false;
+            ArrayList<BackgroundAlbumLogic.MemberFocal> views =
+                    new ArrayList<BackgroundAlbumLogic.MemberFocal>();
+            for (int i = 0; i < members.size(); i++) {
+                Member member = members.get(i);
+                if (member.hasCustomFocal()) anyCustom = true;
+                views.add(new BackgroundAlbumLogic.MemberFocal(
+                        member.name, member.hash, member.focalX, member.focalY));
+            }
+            boolean push = !fileUnusable && (dirty || (!filePresent && anyCustom));
+            BackgroundAlbumLogic.FocalReconcile rec = BackgroundAlbumLogic.reconcileFocals(
+                    views, fileUnusable ? null : text, newer, push);
+            if (rec.membersChanged) {
+                ArrayList<Member> next = new ArrayList<Member>();
+                for (int i = 0; i < members.size(); i++) {
+                    Member member = members.get(i);
+                    next.add(new Member(member.hash, member.addedMs, member.name,
+                            rec.focalX[i], rec.focalY[i]));
+                }
+                save(prefs, next);
+            }
+            if (rec.replacement != null) return new FocalSyncPlan(rec.replacement);
+            SharedPreferences.Editor editor = prefs.edit();
+            boolean edit = false;
+            if (rec.appliedSidecar) {
+                long stored = mtime > 0L ? mtime : System.currentTimeMillis();
+                editor.putLong(PREF_FOCALS_SYNCED_MS, stored);
+                edit = true;
+            }
+            if (rec.pushSettled && dirty) {
+                editor.putBoolean(PREF_FOCALS_DIRTY, false);
+                edit = true;
+            }
+            if (edit) editor.commit();
+            return new FocalSyncPlan(null);
+        }
+    }
+
+    /** Record a sidecar write. Clears the dirty flag. */
+    static void noteFocalsWritten(Context context, long mtime) {
+        synchronized (LOCK) {
+            if (context == null) return;
+            long stored = mtime > 0L ? mtime : System.currentTimeMillis();
+            PreferenceManager.getDefaultSharedPreferences(context).edit()
+                    .putLong(PREF_FOCALS_SYNCED_MS, stored)
+                    .putBoolean(PREF_FOCALS_DIRTY, false)
+                    .commit();
         }
     }
 

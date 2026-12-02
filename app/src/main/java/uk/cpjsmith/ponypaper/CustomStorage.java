@@ -994,6 +994,27 @@ final class CustomStorage {
     }
 
     /**
+     * Write the dirty focal sidecar into {@code album/}. No-op when no library
+     * folder is linked. Must not be called while holding {@link BackgroundAlbum}'s lock.
+     */
+    static void publishFocalSidecar(Context context) {
+        synchronized (LIBRARY_LOCK) {
+            if (context == null) return;
+            Uri tree = getLibraryTreeUri(context);
+            if (tree == null) return;
+            try {
+                List<LibraryChild> root = listLibraryChildren(context, tree);
+                LibraryChild albumDir = findAlbumDir(root);
+                if (albumDir == null || albumDir.documentId == null) return;
+                List<LibraryChild> albumChildren =
+                        listLibraryChildren(context, tree, albumDir.documentId, true);
+                reconcileAlbumFocals(context, albumDir, albumChildren);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /**
      * Copy an album hash-file into {@code album/} under {@code displayName}.
      * No-op when no library folder is linked. Must not be called while holding
      * {@link BackgroundAlbum}'s lock.
@@ -1655,6 +1676,8 @@ final class CustomStorage {
                 result.pushed++;
             }
 
+            reconcileAlbumFocals(context, albumDirChild, albumChildren);
+
             HashSet<String> newSeen = new HashSet<String>(folderNames);
             members = BackgroundAlbum.load(prefs);
             for (String name : lastSeen) {
@@ -1667,6 +1690,113 @@ final class CustomStorage {
         } catch (SecurityException e) {
             throw e;
         } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * Pull a newer {@code ponypaper-focals.json}, or push prefs focals when they
+     * are dirty or the file is missing and a point is off-centre.
+     */
+    private static void reconcileAlbumFocals(Context context, LibraryChild albumDir,
+            List<LibraryChild> albumChildren) {
+        try {
+            if (albumDir == null || albumDir.uri == null) return;
+            LibraryChild sidecar = findFocalSidecar(albumChildren);
+            String text = null;
+            boolean unusable = false;
+            long mtime = 0L;
+            if (sidecar != null) {
+                mtime = sidecar.lastModified;
+                try {
+                    text = readUtf8Limited(context, sidecar.uri, 64 * 1024);
+                } catch (IOException e) {
+                    unusable = true;
+                }
+            }
+            BackgroundAlbum.FocalSyncPlan plan = BackgroundAlbum.planLibraryFocals(
+                    context, text, mtime, sidecar != null, unusable);
+            if (plan.writeText == null) return;
+            long written = writeAlbumSidecar(context, albumDir.uri, albumChildren, plan.writeText);
+            BackgroundAlbum.noteFocalsWritten(context, written);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static LibraryChild findFocalSidecar(List<LibraryChild> children) {
+        LibraryChild best = null;
+        int bestRank = 3;
+        if (children == null) return null;
+        for (int i = 0; i < children.size(); i++) {
+            LibraryChild child = children.get(i);
+            if (child.isDir) continue;
+            int rank = BackgroundAlbumLogic.focalSidecarRank(child.displayName);
+            if (rank < 0 || rank >= bestRank) continue;
+            best = child;
+            bestRank = rank;
+        }
+        return best;
+    }
+
+    private static long writeAlbumSidecar(Context context, Uri albumDirUri,
+            List<LibraryChild> albumChildren, String text) throws IOException {
+        File cache = context.getCacheDir();
+        if (cache == null) throw new IOException("No cache directory");
+        File tmp = File.createTempFile("ponypaper-focals", ".json", cache);
+        try {
+            FileOutputStream out = new FileOutputStream(tmp);
+            try {
+                out.write(text.getBytes(Charset.forName("UTF-8")));
+            } finally {
+                out.close();
+            }
+            LibraryChild existing = findFocalSidecar(albumChildren);
+            if (existing != null) {
+                existing.destName = BackgroundAlbumLogic.FOCALS_FILE_NAME;
+            }
+            writeLocalToParent(context, albumDirUri, albumChildren, tmp,
+                    BackgroundAlbumLogic.FOCALS_FILE_NAME, "application/json");
+            LibraryChild written = findFocalSidecar(albumChildren);
+            long mtime = written == null ? 0L : queryLastModified(context, written.uri);
+            if (mtime <= 0L) mtime = System.currentTimeMillis();
+            return mtime;
+        } finally {
+            tmp.delete();
+        }
+    }
+
+    private static long queryLastModified(Context context, Uri uri) {
+        Cursor cursor = null;
+        try {
+            cursor = context.getContentResolver().query(uri, new String[] {
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED
+            }, null, null, null);
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                return cursor.getLong(0);
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        return 0L;
+    }
+
+    private static String readUtf8Limited(Context context, Uri uri, int maxBytes) throws IOException {
+        InputStream in = context.getContentResolver().openInputStream(uri);
+        if (in == null) throw new IOException("Could not open library file");
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int total = 0;
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                if (n == 0) continue;
+                total += n;
+                if (total > maxBytes) throw new IOException("Focal sidecar is too large");
+                out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), Charset.forName("UTF-8"));
+        } finally {
+            in.close();
         }
     }
 

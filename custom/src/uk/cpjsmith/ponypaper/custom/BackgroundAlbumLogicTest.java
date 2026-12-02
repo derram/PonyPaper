@@ -35,6 +35,7 @@ public final class BackgroundAlbumLogicTest {
         failures += run("uniqueAlbumFileName", BackgroundAlbumLogicTest::testUniqueAlbumFileName);
         failures += run("imageMagic", BackgroundAlbumLogicTest::testImageMagic);
         failures += run("dreamCaption", BackgroundAlbumLogicTest::testDreamCaption);
+        failures += run("focalSidecar", BackgroundAlbumLogicTest::testFocalSidecar);
         if (failures > 0) {
             System.err.println(failures + " background-album check(s) failed.");
             System.exit(1);
@@ -504,6 +505,157 @@ public final class BackgroundAlbumLogicTest {
                 BackgroundAlbumLogic.dreamCaption(hashes, Collections.singletonList("only.png"), "bbb");
         if (shortNames.name != null || shortNames.savedIndex != 2) {
             throw new AssertionError("names shorter than hashes");
+        }
+    }
+
+    private static BackgroundAlbumLogic.MemberFocal focalMember(
+            String name, String hash, float x, float y) {
+        return new BackgroundAlbumLogic.MemberFocal(name, hash, x, y);
+    }
+
+    private static void testFocalSidecar() {
+        if (BackgroundAlbumLogic.focalSidecarRank("ponypaper-focals.json") != 0) {
+            throw new AssertionError("canonical sidecar");
+        }
+        if (BackgroundAlbumLogic.focalSidecarRank("PonyPaper-Focals.json.txt") != 1) {
+            throw new AssertionError("provider txt suffix");
+        }
+        if (BackgroundAlbumLogic.focalSidecarRank("meadow.png") != -1) {
+            throw new AssertionError("image is not the sidecar");
+        }
+        if (!BackgroundAlbumLogic.sidecarIsNewer(0L, 0L)) {
+            throw new AssertionError("unknown mtime applies once");
+        }
+        if (BackgroundAlbumLogic.sidecarIsNewer(0L, 5_000L)) {
+            throw new AssertionError("unknown mtime after a sync");
+        }
+        if (BackgroundAlbumLogic.sidecarIsNewer(10_000L, 9_000L)) {
+            throw new AssertionError("inside slack");
+        }
+        if (!BackgroundAlbumLogic.sidecarIsNewer(12_001L, 10_000L)) {
+            throw new AssertionError("past slack");
+        }
+
+        String hashA = hash('a');
+        String hashB = hash('b');
+        List<BackgroundAlbumLogic.MemberFocal> members = Arrays.asList(
+                focalMember("meadow.png", hashA, 0.5f, 0.5f),
+                focalMember("forest.png", hashB, 0.2f, 0.8f));
+        String doc = "{\n"
+                + "  \"version\": 1,\n"
+                + "  \"points\": {\n"
+                + "    \"meadow.png\": { \"fx\": 0.32, \"fy\": 0.41 },\n"
+                + "    \"forest.png\": { \"fx\": 0.2000, \"fy\": 0.8000, \"sha1\": \"" + hashB + "\" },\n"
+                + "    \"gone.png\": { \"fx\": 0.1, \"fy\": 0.1 },\n"
+                + "    \"nope.txt\": { \"fx\": 0.1, \"fy\": 0.2 }\n"
+                + "  },\n"
+                + "  \"extra\": true\n"
+                + "}";
+        BackgroundAlbumLogic.FocalReconcile applied =
+                BackgroundAlbumLogic.reconcileFocals(members, doc, true, false);
+        if (!applied.appliedSidecar || !applied.membersChanged || applied.replacement != null) {
+            throw new AssertionError("pull should apply");
+        }
+        if (BackgroundAlbumLogic.focalDiffers(applied.focalX[0], 0.32f)
+                || BackgroundAlbumLogic.focalDiffers(applied.focalY[0], 0.41f)) {
+            throw new AssertionError("meadow " + applied.focalX[0] + "," + applied.focalY[0]);
+        }
+        if (BackgroundAlbumLogic.focalDiffers(applied.focalX[1], 0.2f)
+                || BackgroundAlbumLogic.focalDiffers(applied.focalY[1], 0.8f)) {
+            throw new AssertionError("matching sha1 should still apply equal values as unchanged");
+        }
+
+        String stale = "{ \"version\": 1, \"points\": { \"meadow.png\": { \"fx\": 0.1, \"fy\": 0.2, \"sha1\": \""
+                + hashB + "\" } } }";
+        BackgroundAlbumLogic.FocalReconcile skipped =
+                BackgroundAlbumLogic.reconcileFocals(members, stale, true, false);
+        if (skipped.membersChanged || BackgroundAlbumLogic.focalDiffers(skipped.focalX[0], 0.5f)) {
+            throw new AssertionError("sha1 mismatch must not move the point");
+        }
+
+        String centre = "{ \"version\": 1, \"points\": { \"forest.png\": { \"fx\": 0.5, \"fy\": 0.5 } } }";
+        BackgroundAlbumLogic.FocalReconcile cleared =
+                BackgroundAlbumLogic.reconcileFocals(members, centre, true, false);
+        if (!cleared.membersChanged || BackgroundAlbumLogic.focalDiffers(cleared.focalY[1], 0.5f)) {
+            throw new AssertionError("explicit centre clears");
+        }
+        if (BackgroundAlbumLogic.focalDiffers(cleared.focalX[0], 0.5f)) {
+            throw new AssertionError("absent name stays");
+        }
+
+        BackgroundAlbumLogic.FocalReconcile ignored =
+                BackgroundAlbumLogic.reconcileFocals(members, doc, false, false);
+        if (ignored.membersChanged || ignored.appliedSidecar) {
+            throw new AssertionError("older sidecar stays put");
+        }
+
+        BackgroundAlbumLogic.FocalDocument badVersion =
+                BackgroundAlbumLogic.parseFocalSidecar("{ \"version\": 2, \"points\": {} }");
+        if (!badVersion.unsupportedVersion || badVersion.readable) {
+            throw new AssertionError("version 2");
+        }
+        BackgroundAlbumLogic.FocalReconcile keepVersion =
+                BackgroundAlbumLogic.reconcileFocals(members,
+                        "{ \"version\": 2, \"points\": { \"meadow.png\": { \"fx\": 0.1, \"fy\": 0.1 } } }",
+                        true, true);
+        if (keepVersion.membersChanged || keepVersion.replacement != null || keepVersion.pushSettled) {
+            throw new AssertionError("version 2 must not be applied or replaced");
+        }
+        if (BackgroundAlbumLogic.parseFocalSidecar("{").readable) {
+            throw new AssertionError("broken json");
+        }
+
+        List<BackgroundAlbumLogic.MemberFocal> edited = Arrays.asList(
+                focalMember("Meadow.png", hashA, 0.25f, 0.5f),
+                focalMember("forest.png", hashB, 0.5f, 0.5f),
+                focalMember("beach.png", hash('c'), 0.5f, 0.75f));
+        String previous = "{ \"version\": 1, \"points\": {"
+                + " \"forest.png\": { \"fx\": 0.2000, \"fy\": 0.8000 },"
+                + " \"other.png\": { \"fx\": 0.1000, \"fy\": 0.2000 }"
+                + " } }";
+        BackgroundAlbumLogic.FocalReconcile pushed =
+                BackgroundAlbumLogic.reconcileFocals(edited, previous, true, true);
+        if (pushed.replacement == null || pushed.appliedSidecar) {
+            throw new AssertionError("push writes");
+        }
+        BackgroundAlbumLogic.FocalDocument written =
+                BackgroundAlbumLogic.parseFocalSidecar(pushed.replacement);
+        if (!written.readable || written.points.size() != 4) {
+            throw new AssertionError("points " + written.points.size() + "\n" + pushed.replacement);
+        }
+        boolean sawCentre = false;
+        boolean sawOther = false;
+        boolean sawBeach = false;
+        boolean sawMeadow = false;
+        for (int i = 0; i < written.points.size(); i++) {
+            BackgroundAlbumLogic.FocalPoint point = written.points.get(i);
+            if (point.name.equals("forest.png")) {
+                sawCentre = !BackgroundAlbumLogic.focalDiffers(point.focalX, 0.5f)
+                        && !BackgroundAlbumLogic.focalDiffers(point.focalY, 0.5f);
+            } else if (point.name.equals("other.png")) {
+                sawOther = !BackgroundAlbumLogic.focalDiffers(point.focalX, 0.1f);
+            } else if (point.name.equals("beach.png")) {
+                sawBeach = !BackgroundAlbumLogic.focalDiffers(point.focalY, 0.75f)
+                        && hash('c').equals(point.sha1);
+            } else if (point.name.equals("Meadow.png")) {
+                sawMeadow = !BackgroundAlbumLogic.focalDiffers(point.focalX, 0.25f)
+                        && hashA.equals(point.sha1);
+            }
+        }
+        if (!sawCentre || !sawOther || !sawBeach || !sawMeadow) {
+            throw new AssertionError(pushed.replacement);
+        }
+        BackgroundAlbumLogic.FocalReconcile again =
+                BackgroundAlbumLogic.reconcileFocals(edited, pushed.replacement, false, true);
+        if (again.replacement != null || !again.pushSettled) {
+            throw new AssertionError("second push is quiet");
+        }
+
+        String escaped = "{ \"version\": 1, \"points\": { \"\\u006dedow.png\": { \"fx\": 0.3, \"fy\": 0.4 } } }";
+        BackgroundAlbumLogic.FocalDocument unicode = BackgroundAlbumLogic.parseFocalSidecar(escaped);
+        if (!unicode.readable || unicode.points.size() != 1
+                || !unicode.points.get(0).name.equals("medow.png")) {
+            throw new AssertionError("unicode name");
         }
     }
 }
