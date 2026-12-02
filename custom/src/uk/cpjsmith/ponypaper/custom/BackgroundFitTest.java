@@ -41,6 +41,12 @@ public final class BackgroundFitTest {
         failures += run("focalNanIsCenter", BackgroundFitTest::testFocalNanIsCenter);
         failures += run("panFocalMovesThenClamps",
                 BackgroundFitTest::testPanFocalMovesThenClamps);
+        failures += run("screenFrameMatchesDisplay",
+                BackgroundFitTest::testScreenFrameMatchesDisplay);
+        failures += run("otherOrientationOnWideImage",
+                BackgroundFitTest::testOtherOrientationOnWideImage);
+        failures += run("otherOrientationOnMatchingPortrait",
+                BackgroundFitTest::testOtherOrientationOnMatchingPortrait);
         if (failures > 0) {
             System.err.println(failures + " background-fit check(s) failed.");
             System.exit(1);
@@ -412,5 +418,118 @@ public final class BackgroundFitTest {
         if (full.left != 0 || full.top != 0) {
             throw new AssertionError("matching aspect shifted " + full.left + "," + full.top);
         }
+    }
+
+    /** The editor frame keeps the display aspect and letterboxes the spare axis. */
+    private static void testScreenFrameMatchesDisplay() {
+        BackgroundFit.Dest exact = new BackgroundFit.Dest();
+        BackgroundFit.fitScreenFrame(1080, 2400, 1080, 2400, exact);
+        if (exact.left != 0 || exact.top != 0
+                || exact.right != 1080 || exact.bottom != 2400) {
+            throw new AssertionError("exact " + exact.left + "," + exact.top
+                    + " " + exact.width() + "x" + exact.height());
+        }
+        BackgroundFit.Dest wide = new BackgroundFit.Dest();
+        BackgroundFit.fitScreenFrame(1000, 1400, 1080, 2400, wide);
+        if (wide.top != 0 || wide.height() != 1400) {
+            throw new AssertionError("tall frame should use the view height");
+        }
+        if (wide.left <= 0 || wide.right >= 1000) {
+            throw new AssertionError("expected side bars " + wide.left);
+        }
+        if (wide.left != (1000 - wide.width()) / 2) {
+            throw new AssertionError("not centred");
+        }
+        long diff = Math.abs((long) wide.width() * 2400L - 1080L * wide.height());
+        if (diff > 2400L) {
+            throw new AssertionError("aspect diff " + diff);
+        }
+        BackgroundFit.Dest landscape = new BackgroundFit.Dest();
+        BackgroundFit.fitScreenFrame(1000, 600, 2400, 1080, landscape);
+        if (landscape.left != 0 || landscape.width() != 1000) {
+            throw new AssertionError("landscape frame should use the view width");
+        }
+        if (landscape.top <= 0 || landscape.bottom >= 600) {
+            throw new AssertionError("expected vertical bars");
+        }
+    }
+
+    /**
+     * 16:9 art on a tall phone. Landscape crops the top and bottom of the
+     * portrait frame and continues past its sides. The swapped preview is a
+     * narrow portrait strip through the landscape frame.
+     */
+    private static void testOtherOrientationOnWideImage() {
+        int srcW = 1920;
+        int srcH = 1080;
+        BackgroundFit.Dest frame = new BackgroundFit.Dest();
+        BackgroundFit.Dest image = new BackgroundFit.Dest();
+        BackgroundFit.Dest other = new BackgroundFit.Dest();
+        BackgroundFit.Dest scratch = new BackgroundFit.Dest();
+        placeEditorImage(srcW, srcH, 1000, 1400, 1080, 2400, frame, image);
+        BackgroundFit.otherOrientationWindow(srcW, srcH, 1080, 2400, 0.5f, 0.5f,
+                image, scratch, other);
+        if (other.top <= frame.top || other.bottom >= frame.bottom) {
+            throw new AssertionError("landscape inset " + other.top + "," + other.bottom
+                    + " frame " + frame.top + "," + frame.bottom);
+        }
+        if (other.left >= frame.left || other.right <= frame.right) {
+            throw new AssertionError("landscape should extend past the sides");
+        }
+        int topBand = other.top - frame.top;
+        int bottomBand = frame.bottom - other.bottom;
+        if (Math.abs(topBand - bottomBand) > 2) {
+            throw new AssertionError("bands " + topBand + " " + bottomBand);
+        }
+        placeEditorImage(srcW, srcH, 1000, 600, 2400, 1080, frame, image);
+        BackgroundFit.otherOrientationWindow(srcW, srcH, 2400, 1080, 0.5f, 0.5f,
+                image, scratch, other);
+        if (other.left <= frame.left || other.right >= frame.right) {
+            throw new AssertionError("portrait should inset horizontally "
+                    + other.left + "," + other.right);
+        }
+        if (other.top >= frame.top || other.bottom <= frame.bottom) {
+            throw new AssertionError("portrait should extend past the top and bottom "
+                    + other.top + "," + other.bottom);
+        }
+    }
+
+    /**
+     * Art that already matches the phone. The other orientation is a short
+     * band across the full width.
+     */
+    private static void testOtherOrientationOnMatchingPortrait() {
+        int srcW = 1080;
+        int srcH = 2400;
+        BackgroundFit.Dest frame = new BackgroundFit.Dest();
+        BackgroundFit.Dest image = new BackgroundFit.Dest();
+        BackgroundFit.Dest other = new BackgroundFit.Dest();
+        BackgroundFit.Dest scratch = new BackgroundFit.Dest();
+        placeEditorImage(srcW, srcH, 1080, 2400, srcW, srcH, frame, image);
+        BackgroundFit.otherOrientationWindow(srcW, srcH, srcW, srcH, 0.5f, 0.5f,
+                image, scratch, other);
+        if (Math.abs(other.left - frame.left) > 2 || Math.abs(other.right - frame.right) > 2) {
+            throw new AssertionError("width " + other.left + "," + other.right
+                    + " frame " + frame.left + "," + frame.right);
+        }
+        if (other.top <= frame.top || other.bottom >= frame.bottom) {
+            throw new AssertionError("height " + other.top + "," + other.bottom);
+        }
+        int topBand = other.top - frame.top;
+        int bottomBand = frame.bottom - other.bottom;
+        if (Math.abs(topBand - bottomBand) > 2) {
+            throw new AssertionError("bands " + topBand + " " + bottomBand);
+        }
+        if (other.height() * 2 > frame.height()) {
+            throw new AssertionError("band too tall " + other.height());
+        }
+    }
+
+    private static void placeEditorImage(int srcW, int srcH, int viewW, int viewH,
+            int screenW, int screenH, BackgroundFit.Dest frame, BackgroundFit.Dest image) {
+        BackgroundFit.fitScreenFrame(viewW, viewH, screenW, screenH, frame);
+        BackgroundFit.layoutFocal(srcW, srcH, frame.width(), frame.height(),
+                false, 0.5f, 0.5f, image);
+        image.offsetTo(frame.left + image.left, frame.top + image.top);
     }
 }

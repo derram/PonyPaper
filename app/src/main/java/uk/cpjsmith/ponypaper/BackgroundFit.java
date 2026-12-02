@@ -160,6 +160,82 @@ public final class BackgroundFit {
     }
 
     /**
+     * Largest centred rectangle in {@code viewW}×{@code viewH} with the same
+     * aspect as {@code screenW}×{@code screenH}. The focal editor draws the
+     * dream crop in this frame and letterboxes the rest of the view.
+     */
+    public static void fitScreenFrame(int viewW, int viewH, int screenW, int screenH,
+            Dest out) {
+        if (out == null) return;
+        if (viewW <= 0 || viewH <= 0) {
+            out.set(0, 0, 0, 0);
+            return;
+        }
+        if (screenW <= 0 || screenH <= 0) {
+            out.set(0, 0, viewW, viewH);
+            return;
+        }
+        // viewW/viewH > screenW/screenH when the view is wider than the screen.
+        long viewCross = (long) viewW * (long) screenH;
+        long screenCross = (long) screenW * (long) viewH;
+        int frameW;
+        int frameH;
+        if (viewCross > screenCross) {
+            frameH = viewH;
+            frameW = Math.max(1, (int) Math.round(
+                    viewH * (double) screenW / (double) screenH));
+            if (frameW > viewW) frameW = viewW;
+        } else {
+            frameW = viewW;
+            frameH = Math.max(1, (int) Math.round(
+                    viewW * (double) screenH / (double) screenW));
+            if (frameH > viewH) frameH = viewH;
+        }
+        int left = (viewW - frameW) / 2;
+        int top = (viewH - frameH) / 2;
+        out.set(left, top, left + frameW, top + frameH);
+    }
+
+    /**
+     * Cover window of the swapped display, in the same coordinates as
+     * {@code imageDest}. {@code imageDest} is the full image placed by
+     * {@link #layoutFocal} into the current screen frame. {@code screenW}×
+     * {@code screenH} is that display; the other orientation is
+     * {@code screenH}×{@code screenW}. The result may extend outside the
+     * frame. {@code scratch} is only the other canvas layout.
+     */
+    public static void otherOrientationWindow(int srcW, int srcH, int screenW, int screenH,
+            float fx, float fy, Dest imageDest, Dest scratch, Dest out) {
+        if (out == null) return;
+        if (scratch == null || imageDest == null || srcW <= 0 || srcH <= 0
+                || screenW <= 0 || screenH <= 0
+                || imageDest.width() <= 0 || imageDest.height() <= 0) {
+            if (imageDest != null) {
+                out.set(imageDest.left, imageDest.top, imageDest.right, imageDest.bottom);
+            }
+            return;
+        }
+        int otherW = screenH;
+        int otherH = screenW;
+        layoutFocal(srcW, srcH, otherW, otherH, false, fx, fy, scratch);
+        int placedW = scratch.width();
+        int placedH = scratch.height();
+        if (placedW <= 0 || placedH <= 0) {
+            out.set(imageDest.left, imageDest.top, imageDest.right, imageDest.bottom);
+            return;
+        }
+        float srcLeft = (0 - scratch.left) / (float) placedW * srcW;
+        float srcTop = (0 - scratch.top) / (float) placedH * srcH;
+        float srcRight = (otherW - scratch.left) / (float) placedW * srcW;
+        float srcBottom = (otherH - scratch.top) / (float) placedH * srcH;
+        int left = imageDest.left + Math.round(srcLeft / srcW * imageDest.width());
+        int top = imageDest.top + Math.round(srcTop / srcH * imageDest.height());
+        int right = imageDest.left + Math.round(srcRight / srcW * imageDest.width());
+        int bottom = imageDest.top + Math.round(srcBottom / srcH * imageDest.height());
+        out.set(left, top, right, bottom);
+    }
+
+    /**
      * Drag a cover crop by {@code dx}/{@code dy} canvas pixels. Positive
      * {@code dx} moves the image right (the centred point moves left in the
      * source). Contain axes and axes with no slack stay put. Writes the new
