@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.os.SystemClock;
 import android.text.format.DateFormat;
+import java.text.DateFormatSymbols;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Locale;
@@ -119,15 +120,10 @@ final class DreamClock {
         if (dateText != null) {
             blockWidth = Math.max(blockWidth, datePaint.measureText(dateText));
         }
-        Paint.FontMetrics timeFm = timePaint.getFontMetrics();
-        // Distance from the time's optical centre to the ink edges. The date
-        // hangs below that centre; hiding it must not move the time.
-        float topExtent = -(timeBaselineFromCy + timeFm.ascent);
-        float bottomExtent = timeBaselineFromCy + timeFm.descent;
-        if (dateText != null) {
-            Paint.FontMetrics dateFm = datePaint.getFontMetrics();
-            bottomExtent = timeBaselineFromCy + dateBaselineOffset + dateFm.descent;
-        }
+        float[] ext = new float[2];
+        fillExtents(dateText != null, ext);
+        float topExtent = ext[0];
+        float bottomExtent = ext[1];
 
         String anchor = DreamClockLayout.anchor(prefs, width, height);
         float restCx = DreamClockLayout.restCx(width, height, anchor, blockWidth);
@@ -165,6 +161,92 @@ final class DreamClock {
         if (dateText != null) {
             canvas.drawText(dateText, cxPx, timeBaseline + dateBaselineOffset, datePaint);
         }
+    }
+
+    /**
+     * Axis-aligned region the clock ink and halo can occupy, including the
+     * full drift swing. Width uses a wide time and date sample so the box
+     * does not change every minute. Null when the surface is empty.
+     * {@code showDate} must match the date line the clock actually draws.
+     */
+    float[] reachableBounds(Context context, int width, int height,
+            boolean showDate, SharedPreferences prefs) {
+        if (context == null || width <= 0 || height <= 0) return null;
+        ensureTypefaces(context);
+        int scalePercent = DreamClockLayout.scalePercent(prefs, width, height);
+        ensureFormats(context, width, height, scalePercent);
+
+        float blockWidth = widestTime();
+        if (showDate) {
+            blockWidth = Math.max(blockWidth, widestDate());
+        }
+        float[] ext = new float[2];
+        fillExtents(showDate, ext);
+        String anchor = DreamClockLayout.anchor(prefs, width, height);
+        float restCx = DreamClockLayout.restCx(width, height, anchor, blockWidth);
+        float restCy = DreamClockLayout.restCy(
+                width, height, anchor, ext[0], ext[1]);
+        float pad = DreamClockLayout.driftPad(width, height);
+        return DreamClockSpan.inkBox(
+                width, height, restCx, restCy, blockWidth, ext[0], ext[1],
+                pad, width * DRIFT_AMPLITUDE_X, height * DRIFT_AMPLITUDE_Y,
+                timeShadowRadius);
+    }
+
+    /**
+     * Distance from the time's optical centre to the ink edges. The date
+     * hangs below that centre; hiding it must not move the time.
+     */
+    private void fillExtents(boolean showDate, float[] topBottom) {
+        Paint.FontMetrics timeFm = timePaint.getFontMetrics();
+        float topExtent = -(timeBaselineFromCy + timeFm.ascent);
+        float bottomExtent = timeBaselineFromCy + timeFm.descent;
+        if (showDate) {
+            Paint.FontMetrics dateFm = datePaint.getFontMetrics();
+            bottomExtent = timeBaselineFromCy + dateBaselineOffset + dateFm.descent;
+        }
+        topBottom[0] = topExtent;
+        topBottom[1] = bottomExtent;
+    }
+
+    /** Widest sample the time pattern can draw at the current type size. */
+    private float widestTime() {
+        float w = timePaint.measureText(last24Hour ? "00:00" : "12:59");
+        w = Math.max(w, timePaint.measureText(last24Hour ? "23:59" : "10:10"));
+        w = Math.max(w, timePaint.measureText(last24Hour ? "10:10" : "01:11"));
+        return w;
+    }
+
+    /**
+     * Widest {@code EEEE, d MMMM} the date face is likely to draw. Uses the
+     * locale's longest weekday and month, plus the line on screen now.
+     */
+    private float widestDate() {
+        Locale locale = lastLocale != null ? lastLocale : Locale.getDefault();
+        DateFormatSymbols symbols = DateFormatSymbols.getInstance(locale);
+        String sample = widestLabel(symbols.getWeekdays()) + ", 30 "
+                + widestLabel(symbols.getMonths());
+        float w = datePaint.measureText(sample);
+        if (dateFormat != null) {
+            w = Math.max(w, datePaint.measureText(dateFormat.format(calendar.getTime())));
+        }
+        return w;
+    }
+
+    private String widestLabel(String[] values) {
+        String best = "";
+        float bestW = -1f;
+        if (values == null) return best;
+        for (int i = 0; i < values.length; i++) {
+            String s = values[i];
+            if (s == null || s.isEmpty()) continue;
+            float width = datePaint.measureText(s);
+            if (width > bestW) {
+                bestW = width;
+                best = s;
+            }
+        }
+        return best;
     }
 
     /**

@@ -23,7 +23,9 @@
 
     <!--
         Stored album filename for the image on screen. Fades with the gear.
-        Placed under the sheet so a tall sheet stays readable.
+        Default is this bottom edge, under the sheet so a tall sheet stays
+        readable. PonyDreamService moves it beside or above the clock when
+        that clock's reachable ink would cover the line.
     -->
     <TextView
         android:id="@+id/dream_background_caption"

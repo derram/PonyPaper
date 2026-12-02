@@ -12,6 +12,7 @@ import android.os.SystemClock;
 import androidx.preference.PreferenceManager;
 import android.service.dreams.DreamService;
 import android.view.GestureDetector;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
@@ -61,7 +62,9 @@ import java.util.Random;
  * <p>Session chrome (keep-screen-on, disable-auto-dim, and mix shuffle) lives
  * only for this dream and is not written to preferences. While that chrome is
  * up, the stored album filename of the image on screen sits in italics along
- * the bottom and fades with the gear. A flat fill shows nothing. Keep-screen-on skips
+ * the bottom and fades with the gear. A bottom or oversized clock moves that
+ * line to the free side of the edge, or above the clock when the side gap is
+ * too narrow to read. A flat fill shows nothing. Keep-screen-on skips
  * the idle sleep; disable-auto-dim skips the 30s re-dim after wake.
  * Brightness stays with the host device. Thermal hard-stop still ends the dream.
  * Loading a mix (or a shuffle hop) writes the live herd the same way Settings
@@ -116,6 +119,10 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
     private static final long MIX_APPLY_DEBOUNCE_MS = 400L;
     /** Poll the Reload herd row while it is busy so it re-enables promptly. */
     private static final long RELOAD_HERD_UI_POLL_MS = 250L;
+    /** Clearance between the clock halo and the filename, in dp. */
+    private static final float CAPTION_CLOCK_GAP_DP = 8f;
+    /** Side slot narrower than this many ems is not worth reading. */
+    private static final float CAPTION_MIN_EMS = 8f;
 
     /** Black overlay fade when the dream becomes visible. */
     private static final long FADE_IN_MS = 350;
@@ -160,6 +167,13 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
             if (dreaming && !exiting && chromeVisible) {
                 hideChrome(true);
             }
+        }
+    };
+    /** Posted so a layout or preference change does not move the caption mid-pass. */
+    private final Runnable placeCaptionRunnable = new Runnable() {
+        @Override
+        public void run() {
+            placeBackgroundCaption();
         }
     };
     private final Runnable shuffleMixRunnable = new Runnable() {
@@ -212,6 +226,15 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
     private ImageButton gearButton;
     /** Album filename along the bottom; visible only with the gear. */
     private TextView backgroundCaption;
+    /**
+     * Measures the clock's reachable box for the filename. Not the instance
+     * that draws; that one lives on the frame thread.
+     */
+    private final DreamClock captionClock = new DreamClock();
+    /** Bottom inset from the caption layout, in pixels. */
+    private int captionMarginPx;
+    /** {@link #CAPTION_CLOCK_GAP_DP} in pixels. */
+    private int captionGapPx;
     /** Hash last published for {@link #backgroundCaption}. Null is a flat fill. */
     private String labeledBackgroundHash;
     /** Resolved caption, or null when {@link #labeledBackgroundHash} is not in the album. */
@@ -289,6 +312,12 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
                     }
                     if (BackgroundAlbum.PREF_JSON.equals(key)) {
                         updateBackgroundCaption();
+                    }
+                    if (PonySceneController.PREF_DREAM_SHOW_CLOCK.equals(key)
+                            || PonySceneController.PREF_DREAM_SHOW_DATE.equals(key)
+                            || DreamClockLayout.isLayoutKey(key)) {
+                        handler.removeCallbacks(placeCaptionRunnable);
+                        handler.post(placeCaptionRunnable);
                     }
                     if (SceneMode.PREF_KEY.equals(key)
                             || SceneMode.PREF_DREAM_KEY.equals(key)) {
@@ -562,6 +591,7 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
         cancelShuffle();
         handler.removeCallbacks(reloadHerdUiRunnable);
         handler.removeCallbacks(mixSidecarChangedRunnable);
+        handler.removeCallbacks(placeCaptionRunnable);
         cancelOverlayAnimations();
         getDreamPreferences().unregisterOnSharedPreferenceChangeListener(dreamPrefListener);
         if (controller != null) {
@@ -871,6 +901,29 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
         backgroundCaption = chromeRoot.findViewById(R.id.dream_background_caption);
         if (backgroundCaption != null) {
             backgroundCaption.setAlpha(0f);
+            ViewGroup.LayoutParams captionLp = backgroundCaption.getLayoutParams();
+            if (captionLp instanceof FrameLayout.LayoutParams) {
+                captionMarginPx = ((FrameLayout.LayoutParams) captionLp).bottomMargin;
+            }
+            if (captionMarginPx <= 0) {
+                captionMarginPx = Math.round(32f * getResources().getDisplayMetrics().density);
+            }
+            captionGapPx = Math.round(
+                    CAPTION_CLOCK_GAP_DP * getResources().getDisplayMetrics().density);
+        }
+        if (chromeRoot != null) {
+            chromeRoot.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override
+                public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                        int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                    if (right - left == oldRight - oldLeft
+                            && bottom - top == oldBottom - oldTop) {
+                        return;
+                    }
+                    handler.removeCallbacks(placeCaptionRunnable);
+                    handler.post(placeCaptionRunnable);
+                }
+            });
         }
         sessionSheet = chromeRoot.findViewById(R.id.dream_session_sheet);
         sheetMain = chromeRoot.findViewById(R.id.dream_sheet_main);
@@ -1720,6 +1773,7 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
      */
     private void updateBackgroundCaption() {
         backgroundCaptionLabel = backgroundCaptionText();
+        placeBackgroundCaption();
         if (backgroundCaption == null) return;
         boolean want = chromeVisible && backgroundCaptionLabel != null;
         if (!want) {
@@ -1747,6 +1801,74 @@ public class PonyDreamService extends DreamService implements PonySceneControlle
                 .alpha(1f)
                 .setDuration(CHROME_FADE_MS)
                 .start();
+    }
+
+    /**
+     * Keep the filename off the clock. The box is the full drift swing, so the
+     * line does not follow the Lissajous path. No-op until the chrome has a size.
+     */
+    private void placeBackgroundCaption() {
+        if (backgroundCaption == null || chromeRoot == null) return;
+        int canvasW = chromeRoot.getWidth();
+        int canvasH = chromeRoot.getHeight();
+        if (canvasW <= 0 || canvasH <= 0) return;
+
+        DreamCaptionPlacement.Box clock = null;
+        if (shouldShowClock()) {
+            float[] bounds = captionClock.reachableBounds(
+                    this, canvasW, canvasH, shouldShowClockDate(), getDreamPreferences());
+            if (bounds != null) {
+                clock = new DreamCaptionPlacement.Box(
+                        bounds[0], bounds[1], bounds[2], bounds[3]);
+            }
+        }
+        int line = backgroundCaption.getLineHeight();
+        if (line <= 0) {
+            line = Math.round(backgroundCaption.getTextSize());
+        }
+        int minWidth = Math.round(backgroundCaption.getTextSize() * CAPTION_MIN_EMS);
+        applyCaptionPlace(DreamCaptionPlacement.place(
+                canvasW, canvasH, clock, captionMarginPx, line, captionGapPx, minWidth));
+    }
+
+    private void applyCaptionPlace(DreamCaptionPlacement.Result place) {
+        ViewGroup.LayoutParams raw = backgroundCaption.getLayoutParams();
+        if (!(raw instanceof FrameLayout.LayoutParams)) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) raw;
+        int gravity = Gravity.BOTTOM;
+        int textGravity = Gravity.CENTER_VERTICAL;
+        if (place.side == DreamCaptionPlacement.Side.LEFT) {
+            gravity |= Gravity.LEFT;
+            textGravity |= Gravity.LEFT;
+        } else if (place.side == DreamCaptionPlacement.Side.RIGHT) {
+            gravity |= Gravity.RIGHT;
+            textGravity |= Gravity.RIGHT;
+        } else {
+            gravity |= Gravity.CENTER_HORIZONTAL;
+            textGravity |= Gravity.CENTER_HORIZONTAL;
+        }
+        int width = place.widthPx < 0
+                ? ViewGroup.LayoutParams.MATCH_PARENT : place.widthPx;
+        boolean rtl = chromeRoot.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        int start = rtl ? place.marginRight : place.marginLeft;
+        int end = rtl ? place.marginLeft : place.marginRight;
+        if (lp.gravity == gravity
+                && lp.width == width
+                && lp.bottomMargin == place.marginBottom
+                && lp.topMargin == 0
+                && lp.getMarginStart() == start
+                && lp.getMarginEnd() == end
+                && backgroundCaption.getGravity() == textGravity) {
+            return;
+        }
+        lp.gravity = gravity;
+        lp.width = width;
+        lp.topMargin = 0;
+        lp.bottomMargin = place.marginBottom;
+        lp.setMarginStart(start);
+        lp.setMarginEnd(end);
+        backgroundCaption.setGravity(textGravity);
+        backgroundCaption.setLayoutParams(lp);
     }
 
     private void hideBackgroundCaption(boolean animate) {

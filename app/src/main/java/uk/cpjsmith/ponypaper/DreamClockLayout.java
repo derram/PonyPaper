@@ -101,12 +101,7 @@ final class DreamClockLayout {
      */
     static float placeAxis(float rest, float min, float max,
             float signedUnit, float fullAmplitude) {
-        float clamped = clampRest(rest, min, max);
-        float room = max - min;
-        if (room <= 0f || fullAmplitude <= 0f) return clamped;
-        float slack = Math.min(clamped - min, max - clamped);
-        float amplitude = slack > 0f ? Math.min(fullAmplitude, slack) : 0f;
-        return clamped + signedUnit * amplitude;
+        return DreamClockSpan.placeAxis(rest, min, max, signedUnit, fullAmplitude);
     }
 
     static float margin(int width, int height) {
@@ -115,13 +110,6 @@ final class DreamClockLayout {
 
     static float driftPad(int width, int height) {
         return Math.min(width, height) * DRIFT_PAD_FRACTION;
-    }
-
-    private static float clampRest(float rest, float min, float max) {
-        if (max < min) return (min + max) * 0.5f;
-        if (rest < min) return min;
-        if (rest > max) return max;
-        return rest;
     }
 
     private static String knownAnchor(String raw) {
