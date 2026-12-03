@@ -52,6 +52,7 @@ sourceSets {
                 "uk/cpjsmith/ponypaper/BackgroundFit.java",
                 "uk/cpjsmith/ponypaper/BackgroundPixelation.java",
                 "uk/cpjsmith/ponypaper/DragExit.java",
+                "uk/cpjsmith/ponypaper/CrossingDrag.java",
                 "uk/cpjsmith/ponypaper/DreamCaptionPlacement.java",
                 "uk/cpjsmith/ponypaper/DreamClockSpan.java",
                 "uk/cpjsmith/ponypaper/CustomDefinitionCache.java",
@@ -293,6 +294,13 @@ tasks.register<JavaExec>("testDragExit") {
     mainClass.set("uk.cpjsmith.ponypaper.custom.DragExitTest")
 }
 
+tasks.register<JavaExec>("testCrossingDrag") {
+    group = "verification"
+    description = "Run crossing-only pickup policy checks"
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("uk.cpjsmith.ponypaper.custom.CrossingDragTest")
+}
+
 tasks.register<JavaExec>("testEditorCli") {
     group = "verification"
     description = "Run custom editor CLI implied -load checks"
@@ -345,6 +353,7 @@ tasks.named("check") {
     dependsOn("testBackgroundPixelation")
     dependsOn("testDreamCaption")
     dependsOn("testDragExit")
+    dependsOn("testCrossingDrag")
     dependsOn("testEditorCli")
     dependsOn("testEditorWindowFocus")
 }

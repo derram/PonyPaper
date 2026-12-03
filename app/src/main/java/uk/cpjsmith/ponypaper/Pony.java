@@ -102,6 +102,13 @@ public class Pony {
     private int drainExitDelayMs;
     /** Drag started during drain: leave on {@link #stopDrag()} even off-edge. */
     private boolean drainExitPending;
+    /**
+     * Pickup during a crossing-only transit. Release resumes
+     * {@link #heldCrossingClip} instead of parking the drag sheet as a wait.
+     */
+    private boolean heldCrossing;
+    /** Crossing clip that was playing when {@link #heldCrossing} began. */
+    private PonyAction heldCrossingClip;
     
     private int motion;
     private int leavingMode;
@@ -566,6 +573,8 @@ public class Pony {
         waitTimerMs = 0;
         drainExitDelayMs = 0;
         drainExitPending = false;
+        heldCrossing = false;
+        heldCrossingClip = null;
         motion = pinned ? MOTION_INIT_PINNED : MOTION_INIT;
         leavingMode = LM_NORMAL;
         currentAction = null;
@@ -1119,9 +1128,38 @@ public class Pony {
      * Brings the pony into a dragged state. This means the pony will no longer
      * move on its own accord and will only move as directed with
      * {@link #moveTo(Point)} until {@link #stopDrag()} is called.
+     *
+     * <p>A crossing-only pony already on a crossing clip keeps that clip when
+     * the drag successor is another transit sheet (the usual {@code walk}
+     * default). Swapping would freeze that sheet as a walk-wait and drop the
+     * gutter. A drag pose that is not itself a crossing clip still shows
+     * while held; release restores the crossing.
      */
     public void startDrag() {
         dragLiftPreview = false;
+        heldCrossing = false;
+        heldCrossingClip = null;
+        if (currentAction != null && crossingOnly()
+                && leavingMode == LM_GOING
+                && isCrossingAction(currentAction)) {
+            boolean hasDrag = currentAction.hasNextDrag();
+            PonyAction drag = hasDrag ? currentAction.getNextDrag(random) : null;
+            int policy = CrossingDrag.onPickup(true, true, true, hasDrag,
+                    drag != null && isCrossingAction(drag));
+            if (policy != CrossingDrag.NORMAL) {
+                heldCrossing = true;
+                heldCrossingClip = currentAction;
+                // Zero travel before a dedicated drag pose so planted effects
+                // do not inherit the crossing step.
+                motion = MOTION_DRAGGED;
+                travelX = 0;
+                travelY = 0;
+                if (policy == CrossingDrag.HOLD_RESUME) {
+                    changeAction(drag);
+                }
+                return;
+            }
+        }
         // Only enter drag motion when a real next drag action exists.
         if (setDragged()) {
             motion = MOTION_DRAGGED;
@@ -1130,6 +1168,24 @@ public class Pony {
             travelY = 0;
             leavingMode = LM_NORMAL;
         }
+    }
+
+    /** True when this pony spawns only from {@link #crossingActions}. */
+    private boolean crossingOnly() {
+        return (startActions == null || startActions.length == 0)
+                && crossingActions != null && crossingActions.length > 0;
+    }
+
+    private boolean isCrossingAction(PonyAction action) {
+        if (action == null || crossingActions == null) {
+            return false;
+        }
+        for (int i = 0; i < crossingActions.length; i++) {
+            if (crossingActions[i] == action) {
+                return true;
+            }
+        }
+        return false;
     }
     
     /**
@@ -1146,6 +1202,11 @@ public class Pony {
         }
         if (drainExitPending) {
             drainExitPending = false;
+            if (heldCrossing) {
+                // Back on the transit clip so the drain sees a crossing walk,
+                // not a frozen drag sheet.
+                resumeHeldCrossing(DragExit.EDGE_NONE);
+            }
             forceSceneExit(true);
             return;
         }
@@ -1153,6 +1214,10 @@ public class Pony {
         int edge = DragExit.nearestEdge(posX, posY,
                 screenBounds.left, screenBounds.right,
                 screenBounds.top, screenBounds.bottom, s);
+        if (heldCrossing) {
+            resumeHeldCrossing(edge);
+            return;
+        }
         if (edge != DragExit.EDGE_NONE) {
             beginForcedExit(edge);
         } else if (worldFlow) {
@@ -1160,6 +1225,58 @@ public class Pony {
         } else {
             beginWaitingInPlace();
         }
+    }
+
+    /**
+     * Finish a crossing-only transit after a pickup. Keeps
+     * {@link #heldCrossingClip} (not the walk drag sheet). An edge whose
+     * facing axis matches that clip walks to that gutter; any other edge
+     * uses the clip's own nearer gutter. An interior release continues the
+     * original exit.
+     */
+    private void resumeHeldCrossing(int edge) {
+        PonyAction clip = heldCrossingClip != null ? heldCrossingClip : currentAction;
+        heldCrossing = false;
+        heldCrossingClip = null;
+        if (clip == null || screenBounds == null) {
+            leavingMode = LM_GONE;
+            return;
+        }
+        boolean normal = clip.type == PonyAction.NORMAL;
+        Point exit = normal ? crossingExitAfterDrag(clip, edge) : null;
+        motion = normal ? MOTION_MOVING : MOTION_SPECIAL;
+        leavingMode = LM_GOING;
+        if (normal && exit != null) {
+            targetPos = exit;
+            travelX = exit.x - posX;
+            travelY = exit.y - posY;
+            setDirection(exit, clip);
+        } else {
+            targetPos = null;
+            travelX = 0;
+            travelY = 0;
+        }
+        if (clip != currentAction) {
+            changeAction(clip);
+        }
+    }
+
+    /**
+     * Off-screen point for {@link #resumeHeldCrossing}. Interior release
+     * keeps the gutter chosen when the crossing began.
+     */
+    private Point crossingExitAfterDrag(PonyAction clip, int edge) {
+        if (edge != DragExit.EDGE_NONE
+                && DragExit.travelMatchesEdge(wander, clip.getMovement(), edge)) {
+            return offScreenForEdge(edge);
+        }
+        if (edge != DragExit.EDGE_NONE) {
+            return worldFlowExitPoint(clip, true);
+        }
+        if (targetPos != null) {
+            return targetPos;
+        }
+        return worldFlowExitPoint(clip, false);
     }
     
     /**

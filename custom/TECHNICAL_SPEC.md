@@ -171,6 +171,8 @@ For characters that don't walk:
 
 Crossing entries must be leave movers (walk/fly, `teleport-out`, or `screen-out` — not `screen-in` / `teleport-in`). Transit-only clips listed here may use `waiting=none` / `moving=none`. A pony is valid with only crossing actions (no start list), or only start actions (empty crossing = legacy behaviour). Empty `<crossingactions>` is omitted on save.
 
+A crossing-only pony (crossing bag, empty start) that is picked up mid-cross keeps the clip already playing when the drag successor is itself a crossing clip — the usual `<defaultdrag>walk</defaultdrag>`, including a walk-speed gait. Swapping would freeze that sheet as a walk-wait and drop the gutter. Release inside the screen continues the original exit; release on a matching edge walks that same clip to that gutter. A drag pose that is not in the crossing bag still shows while held, then the crossing clip resumes. Ponies that also have start actions keep the ordinary drag pose.
+
 ### Effects (spawned sprites)
 
 Effects are Desktop Ponies–compatible prop/VFX sprites spawned when a named action starts. They are **not** a physics or projectile system: apparent motion (falling apples, shaking trees) belongs in the spritesheet. Placement aligns a point on the pony’s current draw bounds with a point on the effect image.
