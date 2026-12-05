@@ -27,8 +27,8 @@ android {
         applicationId = "io.github.derram.ponypaper"
         minSdk = 21
         targetSdk = 35
-        versionCode = 183
-        versionName = "1.8.3-modern"
+        versionCode = 184
+        versionName = "1.8.4-modern"
     }
 
     signingConfigs {
