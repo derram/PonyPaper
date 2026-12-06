@@ -259,6 +259,51 @@ public final class BackgroundFit {
     }
 
     /**
+     * Drag as {@link #panFocal} on axes where this canvas has slack. Axes with
+     * no slack pan the swapped canvas instead ({@code canvasH}×{@code canvasW}),
+     * with {@code dx}/{@code dy} scaled so one preview pixel moves the other
+     * orientation window by one pixel of {@code layoutFocal} on this canvas.
+     */
+    public static void panFocalBothOrientations(int srcW, int srcH, int canvasW, int canvasH,
+            float fx, float fy, float dx, float dy, float[] out) {
+        if (out == null || out.length < 2) return;
+        Dest current = new Dest();
+        layoutFocal(srcW, srcH, canvasW, canvasH, false, fx, fy, current);
+        out[0] = fx;
+        out[1] = fy;
+        boolean slackX = current.width() != canvasW;
+        boolean slackY = current.height() != canvasH;
+        if (slackX) {
+            int left = oledClampOrigin(current.left + Math.round(dx), canvasW, current.width());
+            out[0] = focalForOrigin(left, canvasW, current.width());
+        }
+        if (slackY) {
+            int top = oledClampOrigin(current.top + Math.round(dy), canvasH, current.height());
+            out[1] = focalForOrigin(top, canvasH, current.height());
+        }
+        if (slackX && slackY) return;
+        if (canvasW <= 0 || canvasH <= 0) return;
+        int otherW = canvasH;
+        int otherH = canvasW;
+        Dest other = new Dest();
+        layoutFocal(srcW, srcH, otherW, otherH, false, out[0], out[1], other);
+        int placedW = other.width();
+        int placedH = other.height();
+        int curW = current.width();
+        int curH = current.height();
+        if (!slackX && placedW != otherW && curW > 0) {
+            float dxOther = dx * (placedW / (float) curW);
+            int left = oledClampOrigin(other.left + Math.round(dxOther), otherW, placedW);
+            out[0] = focalForOrigin(left, otherW, placedW);
+        }
+        if (!slackY && placedH != otherH && curH > 0) {
+            float dyOther = dy * (placedH / (float) curH);
+            int top = oledClampOrigin(other.top + Math.round(dyOther), otherH, placedH);
+            out[1] = focalForOrigin(top, otherH, placedH);
+        }
+    }
+
+    /**
      * Travel (± pixels) for OLED pan. Zero when {@code dest} matches
      * {@code canvas} — matching aspect is not over-zoomed.
      */

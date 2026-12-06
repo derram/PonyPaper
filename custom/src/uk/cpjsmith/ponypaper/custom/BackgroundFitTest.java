@@ -47,6 +47,10 @@ public final class BackgroundFitTest {
                 BackgroundFitTest::testOtherOrientationOnWideImage);
         failures += run("otherOrientationOnMatchingPortrait",
                 BackgroundFitTest::testOtherOrientationOnMatchingPortrait);
+        failures += run("panBothIdleAxisOnWidePortrait",
+                BackgroundFitTest::testPanBothIdleAxisOnWidePortrait);
+        failures += run("panBothIdleAxisOnMatchingPortrait",
+                BackgroundFitTest::testPanBothIdleAxisOnMatchingPortrait);
         if (failures > 0) {
             System.err.println(failures + " background-fit check(s) failed.");
             System.exit(1);
@@ -522,6 +526,91 @@ public final class BackgroundFitTest {
         }
         if (other.height() * 2 > frame.height()) {
             throw new AssertionError("band too tall " + other.height());
+        }
+    }
+
+    /**
+     * Wide art on a tall canvas. {@link BackgroundFit#panFocal} cannot move
+     * {@code fy}; both-orientations pan uses the landscape crop instead.
+     */
+    private static void testPanBothIdleAxisOnWidePortrait() {
+        int srcW = 1920;
+        int srcH = 1080;
+        int canvasW = 1080;
+        int canvasH = 2400;
+        float[] currentOnly = new float[2];
+        BackgroundFit.panFocal(srcW, srcH, canvasW, canvasH, 0.5f, 0.5f, 0f, 80f, currentOnly);
+        if (currentOnly[1] != 0.5f) {
+            throw new AssertionError("current pan moved fy " + currentOnly[1]);
+        }
+        float[] moved = new float[2];
+        BackgroundFit.panFocalBothOrientations(srcW, srcH, canvasW, canvasH,
+                0.5f, 0.5f, 0f, 80f, moved);
+        if (moved[0] != currentOnly[0]) {
+            throw new AssertionError("fx " + moved[0] + " vs " + currentOnly[0]);
+        }
+        if (!(moved[1] < 0.5f)) {
+            throw new AssertionError("fy " + moved[1]);
+        }
+        float[] sideways = new float[2];
+        BackgroundFit.panFocalBothOrientations(srcW, srcH, canvasW, canvasH,
+                0.5f, 0.5f, 80f, 0f, sideways);
+        float[] sidewaysCurrent = new float[2];
+        BackgroundFit.panFocal(srcW, srcH, canvasW, canvasH, 0.5f, 0.5f, 80f, 0f,
+                sidewaysCurrent);
+        if (sideways[0] != sidewaysCurrent[0] || sideways[1] != 0.5f) {
+            throw new AssertionError("horizontal " + sideways[0] + "," + sideways[1]
+                    + " vs " + sidewaysCurrent[0]);
+        }
+        BackgroundFit.Dest frame = new BackgroundFit.Dest();
+        BackgroundFit.Dest image = new BackgroundFit.Dest();
+        BackgroundFit.Dest otherBefore = new BackgroundFit.Dest();
+        BackgroundFit.Dest otherAfter = new BackgroundFit.Dest();
+        BackgroundFit.Dest scratch = new BackgroundFit.Dest();
+        placeEditorImage(srcW, srcH, 1000, 1400, canvasW, canvasH, frame, image);
+        BackgroundFit.otherOrientationWindow(srcW, srcH, canvasW, canvasH, 0.5f, 0.5f,
+                image, scratch, otherBefore);
+        int dy = 40;
+        float[] pan = new float[2];
+        BackgroundFit.panFocalBothOrientations(srcW, srcH, frame.width(), frame.height(),
+                0.5f, 0.5f, 0f, dy, pan);
+        BackgroundFit.layoutFocal(srcW, srcH, frame.width(), frame.height(),
+                false, pan[0], pan[1], image);
+        image.offsetTo(frame.left + image.left, frame.top + image.top);
+        BackgroundFit.otherOrientationWindow(srcW, srcH, canvasW, canvasH, pan[0], pan[1],
+                image, scratch, otherAfter);
+        int bandShift = otherAfter.top - otherBefore.top;
+        if (Math.abs(bandShift + dy) > 2) {
+            throw new AssertionError("band " + bandShift + " expected " + (-dy));
+        }
+    }
+
+    /**
+     * Art that matches the portrait canvas still has landscape slack.
+     */
+    private static void testPanBothIdleAxisOnMatchingPortrait() {
+        int srcW = 1080;
+        int srcH = 1920;
+        float[] currentOnly = new float[2];
+        BackgroundFit.panFocal(srcW, srcH, srcW, srcH, 0.5f, 0.5f, 0f, 80f, currentOnly);
+        if (currentOnly[0] != 0.5f || currentOnly[1] != 0.5f) {
+            throw new AssertionError("matching pan moved " + currentOnly[0] + ","
+                    + currentOnly[1]);
+        }
+        float[] moved = new float[2];
+        BackgroundFit.panFocalBothOrientations(srcW, srcH, srcW, srcH,
+                0.5f, 0.5f, 0f, 80f, moved);
+        if (moved[0] != 0.5f) {
+            throw new AssertionError("fx " + moved[0]);
+        }
+        if (!(moved[1] < 0.5f)) {
+            throw new AssertionError("fy " + moved[1]);
+        }
+        float[] again = new float[2];
+        BackgroundFit.panFocalBothOrientations(srcW, srcH, srcW, srcH,
+                moved[0], moved[1], 0f, 80f, again);
+        if (!(again[1] <= moved[1])) {
+            throw new AssertionError("fy reversed " + again[1] + " vs " + moved[1]);
         }
     }
 

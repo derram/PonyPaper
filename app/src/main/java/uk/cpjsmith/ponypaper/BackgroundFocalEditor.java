@@ -17,7 +17,8 @@ import java.io.File;
 
 /**
  * Cover-crop preview for one album image. The frame matches this display.
- * A drag pans the picture under the crosshair. A lighter outline is the same
+ * A drag pans the picture under the crosshair, or the other-orientation crop
+ * when this screen has no slack on that axis. A lighter outline is the same
  * crop in the other orientation, and dimmed bands fall outside that crop.
  * The stored point is the source location the dream keeps centred when that
  * image is cropped.
@@ -240,7 +241,7 @@ final class BackgroundFocalEditor extends View {
         readScreenSize();
         BackgroundFit.fitScreenFrame(viewW, viewH, screenW, screenH, frame);
         if (frame.width() <= 0 || frame.height() <= 0) return;
-        BackgroundFit.panFocal(bitmap.getWidth(), bitmap.getHeight(),
+        BackgroundFit.panFocalBothOrientations(bitmap.getWidth(), bitmap.getHeight(),
                 frame.width(), frame.height(), focalX, focalY, dx, dy, panOut);
         focalX = panOut[0];
         focalY = panOut[1];

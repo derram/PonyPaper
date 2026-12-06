@@ -178,7 +178,7 @@
     <string name="pref_saved_backgrounds_use">Use as wallpaper</string>
     <string name="pref_saved_backgrounds_focal">Set focal point</string>
     <string name="pref_saved_backgrounds_focal_title">Focal point</string>
-    <string name="pref_saved_backgrounds_focal_message">Drag the picture. The screen saver keeps this point in frame when the image is cropped. The frame is this screen. The lighter outline is the other orientation, and dimmed bands fall outside it.</string>
+    <string name="pref_saved_backgrounds_focal_message">Drag the picture. The screen saver keeps this point in frame when the image is cropped. The frame is this screen. The lighter outline is the other orientation, and dimmed bands fall outside it. A drag toward a dimmed band moves that crop.</string>
     <string name="pref_saved_backgrounds_focal_center">Center</string>
     <string name="pref_saved_backgrounds_focal_failed">Could not open that saved background.</string>
     <string name="pref_saved_backgrounds_remove">Remove from album</string>
