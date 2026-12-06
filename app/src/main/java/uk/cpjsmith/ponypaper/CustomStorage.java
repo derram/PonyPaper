@@ -1676,6 +1676,13 @@ final class CustomStorage {
                 result.pushed++;
             }
 
+            // Image copies can take long enough for an external tool to finish
+            // writing ponypaper-focals.json after the first listing.
+            try {
+                albumChildren = listLibraryChildren(context, treeUri,
+                        albumDirChild.documentId, true);
+            } catch (Exception ignored) {
+            }
             reconcileAlbumFocals(context, albumDirChild, albumChildren);
 
             HashSet<String> newSeen = new HashSet<String>(folderNames);

@@ -516,10 +516,21 @@ public final class BackgroundAlbumLogic {
     /**
      * True when {@code sidecarMtime} should replace the focals last applied.
      * An unknown mtime ({@code <= 0}) applies once, while {@code syncedMs} is still 0.
+     * Album sync does not use this for pulls: in-place sidecar overwrites often
+     * keep {@code LAST_MODIFIED}, so a readable file is applied unless prefs are dirty.
      */
     public static boolean sidecarIsNewer(long sidecarMtime, long syncedMs) {
         if (sidecarMtime <= 0L) return syncedMs <= 0L;
         return sidecarMtime > syncedMs + FOCAL_MTIME_SLACK_MS;
+    }
+
+    /**
+     * Pull sidecar points when the file can be read and Settings is not waiting
+     * to push. Mtime is ignored on purpose.
+     */
+    public static boolean shouldPullSidecar(boolean filePresent, boolean fileUnusable,
+            boolean prefsDirty) {
+        return filePresent && !fileUnusable && !prefsDirty;
     }
 
     public static boolean focalDiffers(float a, float b) {

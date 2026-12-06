@@ -535,6 +535,18 @@ public final class BackgroundAlbumLogicTest {
         if (!BackgroundAlbumLogic.sidecarIsNewer(12_001L, 10_000L)) {
             throw new AssertionError("past slack");
         }
+        if (!BackgroundAlbumLogic.shouldPullSidecar(true, false, false)) {
+            throw new AssertionError("readable sidecar pulls without a dirty prefs flag");
+        }
+        if (BackgroundAlbumLogic.shouldPullSidecar(true, false, true)) {
+            throw new AssertionError("dirty prefs must push instead of pulling");
+        }
+        if (BackgroundAlbumLogic.shouldPullSidecar(false, false, false)) {
+            throw new AssertionError("missing sidecar");
+        }
+        if (BackgroundAlbumLogic.shouldPullSidecar(true, true, false)) {
+            throw new AssertionError("unreadable sidecar");
+        }
 
         String hashA = hash('a');
         String hashB = hash('b');

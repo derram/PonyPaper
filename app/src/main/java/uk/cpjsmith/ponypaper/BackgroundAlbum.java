@@ -251,8 +251,9 @@ final class BackgroundAlbum {
 
     /**
      * Compare album focals with the sidecar text and update prefs when the
-     * file is newer. Does not write the file. Call
-     * {@link #noteFocalsWritten} after a successful write of {@link FocalSyncPlan#writeText}.
+     * file is readable and Settings is not waiting to push. Does not write
+     * the file. Call {@link #noteFocalsWritten} after a successful write of
+     * {@link FocalSyncPlan#writeText}.
      *
      * @param filePresent the sidecar name exists in {@code album/}
      * @param fileUnusable the file exists but could not be read; it is left as it is
@@ -264,9 +265,8 @@ final class BackgroundAlbum {
             SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
             List<Member> members = load(prefs);
             boolean dirty = prefs.getBoolean(PREF_FOCALS_DIRTY, false);
-            long synced = prefs.getLong(PREF_FOCALS_SYNCED_MS, 0L);
-            boolean newer = filePresent && !fileUnusable
-                    && BackgroundAlbumLogic.sidecarIsNewer(mtime, synced);
+            boolean pull = BackgroundAlbumLogic.shouldPullSidecar(
+                    filePresent, fileUnusable, dirty);
             boolean anyCustom = false;
             ArrayList<BackgroundAlbumLogic.MemberFocal> views =
                     new ArrayList<BackgroundAlbumLogic.MemberFocal>();
@@ -278,7 +278,7 @@ final class BackgroundAlbum {
             }
             boolean push = !fileUnusable && (dirty || (!filePresent && anyCustom));
             BackgroundAlbumLogic.FocalReconcile rec = BackgroundAlbumLogic.reconcileFocals(
-                    views, fileUnusable ? null : text, newer, push);
+                    views, fileUnusable ? null : text, pull, push);
             if (rec.membersChanged) {
                 ArrayList<Member> next = new ArrayList<Member>();
                 for (int i = 0; i < members.size(); i++) {
