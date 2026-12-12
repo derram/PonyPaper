@@ -37,6 +37,9 @@ import android.provider.OpenableColumns;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -80,6 +83,12 @@ public class Settings extends AppCompatActivity
 
     /** Preference hierarchy of the currently visible settings fragment. */
     private PreferenceFragmentCompat activePrefs;
+
+    /**
+     * Focal editor "Continue to next" for this Settings session. Unchecked
+     * until the user ticks it; then it stays on for later images.
+     */
+    private boolean focalContinueToNext;
 
     /** Categories for the in-flight export SAF create-document callback; null = all. */
     private CustomStorage.ExportOptions pendingExportOptions;
@@ -1940,45 +1949,151 @@ public class Settings extends AppCompatActivity
         TextView hint = new TextView(this);
         hint.setText(R.string.pref_saved_backgrounds_focal_message);
         hint.setPadding(pad, pad, pad, pad / 2);
+        final CheckBox continueBox = new CheckBox(this);
+        continueBox.setText(R.string.pref_saved_backgrounds_focal_continue);
+        continueBox.setPadding(pad, pad / 2, pad, pad);
+        continueBox.setChecked(focalContinueToNext);
+        continueBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                focalContinueToNext = isChecked;
+            }
+        });
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.addView(hint);
         column.addView(editor, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
-        String title = member.name != null && member.name.length() > 0
-                ? member.name
-                : getString(R.string.pref_saved_backgrounds_focal_title);
+        column.addView(continueBox);
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle(title);
+        builder.setTitle(focalEditorTitle(member));
         builder.setView(column);
-        builder.setPositiveButton(R.string.dialog_save, new DialogInterface.OnClickListener() {
-            public void onClick(DialogInterface dialog, int which) {
-                BackgroundAlbum.setFocal(Settings.this, member.hash,
-                        editor.getFocalX(), editor.getFocalY());
-            }
-        });
+        builder.setPositiveButton(R.string.dialog_save, null);
         builder.setNegativeButton(R.string.dialog_cancel, null);
         builder.setNeutralButton(R.string.pref_saved_backgrounds_focal_center, null);
         final AlertDialog dialog = builder.create();
+        final BackgroundAlbum.Member[] current = { member };
+        final Bitmap[] held = { preview };
+        final int[] loadId = { 0 };
+        refreshFocalContinueBox(continueBox, member);
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
             public void onShow(DialogInterface shown) {
-                android.widget.Button center = dialog.getButton(DialogInterface.BUTTON_NEUTRAL);
-                if (center == null) return;
-                center.setOnClickListener(new View.OnClickListener() {
+                Button center = dialog.getButton(DialogInterface.BUTTON_NEUTRAL);
+                if (center != null) {
+                    center.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View v) {
+                            editor.setFocal(BackgroundFit.FOCAL_CENTER,
+                                    BackgroundFit.FOCAL_CENTER);
+                        }
+                    });
+                }
+                Button save = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+                if (save == null) return;
+                save.setOnClickListener(new View.OnClickListener() {
                     public void onClick(View v) {
-                        editor.setFocal(BackgroundFit.FOCAL_CENTER, BackgroundFit.FOCAL_CENTER);
+                        BackgroundAlbum.Member editing = current[0];
+                        if (editing == null) return;
+                        BackgroundAlbum.setFocal(Settings.this, editing.hash,
+                                editor.getFocalX(), editor.getFocalY());
+                        BackgroundAlbum.Member next = continueBox.isChecked()
+                                ? nextFocalMemberAfter(editing.hash) : null;
+                        if (next == null) {
+                            dialog.dismiss();
+                            return;
+                        }
+                        loadNextFocalPreview(dialog, editor, continueBox, current, held,
+                                loadId, next);
                     }
                 });
             }
         });
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
             public void onDismiss(DialogInterface shown) {
+                loadId[0] = -1;
                 editor.setBitmap(null);
-                if (!preview.isRecycled()) preview.recycle();
+                if (held[0] != null && !held[0].isRecycled()) held[0].recycle();
+                held[0] = null;
             }
         });
         dialog.show();
+    }
+
+    private String focalEditorTitle(BackgroundAlbum.Member member) {
+        if (member != null && member.name != null && member.name.length() > 0) {
+            return member.name;
+        }
+        return getString(R.string.pref_saved_backgrounds_focal_title);
+    }
+
+    private void refreshFocalContinueBox(CheckBox continueBox, BackgroundAlbum.Member member) {
+        boolean hasNext = member != null && nextFocalMemberAfter(member.hash) != null;
+        continueBox.setVisibility(hasNext ? View.VISIBLE : View.GONE);
+        if (hasNext) continueBox.setChecked(focalContinueToNext);
+    }
+
+    private BackgroundAlbum.Member nextFocalMemberAfter(String hash) {
+        List<BackgroundAlbum.Member> members = BackgroundAlbum.membersForUi(this);
+        ArrayList<String> hashes = new ArrayList<String>(members.size());
+        for (int i = 0; i < members.size(); i++) {
+            hashes.add(members.get(i).hash);
+        }
+        String next = BackgroundAlbumLogic.nextHashAfter(hashes, hash);
+        if (next == null) return null;
+        int i = BackgroundAlbum.indexByHash(members, next);
+        return i < 0 ? null : members.get(i);
+    }
+
+    private void loadNextFocalPreview(final AlertDialog dialog,
+            final BackgroundFocalEditor editor, final CheckBox continueBox,
+            final BackgroundAlbum.Member[] current, final Bitmap[] held,
+            final int[] loadId, final BackgroundAlbum.Member next) {
+        final File file = BackgroundAlbum.fileForHashOrNull(this, next.hash);
+        if (file == null) {
+            showAlertDialog(getString(R.string.pref_saved_backgrounds_focal_title),
+                    getString(R.string.pref_saved_backgrounds_focal_failed));
+            return;
+        }
+        if (!beginStorageWork()) return;
+        setFocalEditorBusy(dialog, continueBox, true);
+        final int id = ++loadId[0];
+        final int maxEdge = Math.max(1080, getResources().getDisplayMetrics().widthPixels);
+        new Thread(new Runnable() {
+            public void run() {
+                final Bitmap preview = BackgroundFocalEditor.decodePreview(file, maxEdge);
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        storageBusy = false;
+                        if (loadId[0] != id || !dialog.isShowing()) {
+                            if (preview != null && !preview.isRecycled()) preview.recycle();
+                            return;
+                        }
+                        setFocalEditorBusy(dialog, continueBox, false);
+                        if (preview == null) {
+                            showAlertDialog(getString(R.string.pref_saved_backgrounds_focal_title),
+                                    getString(R.string.pref_saved_backgrounds_focal_failed));
+                            return;
+                        }
+                        editor.setBitmap(preview);
+                        editor.setFocal(next.focalX, next.focalY);
+                        dialog.setTitle(focalEditorTitle(next));
+                        if (held[0] != null && held[0] != preview && !held[0].isRecycled()) {
+                            held[0].recycle();
+                        }
+                        held[0] = preview;
+                        current[0] = next;
+                        refreshFocalContinueBox(continueBox, next);
+                    }
+                });
+            }
+        }, "ponypaper-focal-preview").start();
+    }
+
+    private void setFocalEditorBusy(AlertDialog dialog, CheckBox continueBox, boolean busy) {
+        Button save = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+        Button center = dialog.getButton(DialogInterface.BUTTON_NEUTRAL);
+        if (save != null) save.setEnabled(!busy);
+        if (center != null) center.setEnabled(!busy);
+        continueBox.setEnabled(!busy);
     }
 
     private void applySavedBackground(final String hash) {

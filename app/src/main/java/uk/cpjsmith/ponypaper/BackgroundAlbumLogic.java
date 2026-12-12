@@ -197,6 +197,17 @@ public final class BackgroundAlbumLogic {
     }
 
     /**
+     * Next hash after {@code current} in list order. Does not wrap. Null when
+     * {@code current} is missing or last, or when the list has fewer than two
+     * entries.
+     */
+    public static String nextHashAfter(List<String> hashes, String current) {
+        int i = indexOfHash(hashes, current);
+        if (i < 0 || hashes == null || i + 1 >= hashes.size()) return null;
+        return hashes.get(i + 1);
+    }
+
+    /**
      * Previous hash before {@code current} in list order, wrapping. If
      * {@code current} is missing, returns the first member. Null when the list
      * is empty.

@@ -26,6 +26,7 @@ public final class BackgroundAlbumLogicTest {
         failures += run("intervalElapsed", BackgroundAlbumLogicTest::testIntervalElapsed);
         failures += run("seedCycleElapsedMs", BackgroundAlbumLogicTest::testSeedCycleElapsedMs);
         failures += run("nextHash", BackgroundAlbumLogicTest::testNextHash);
+        failures += run("nextHashAfter", BackgroundAlbumLogicTest::testNextHashAfter);
         failures += run("previousHash", BackgroundAlbumLogicTest::testPreviousHash);
         failures += run("stepFrom", BackgroundAlbumLogicTest::testStepFrom);
         failures += run("intervalMs", BackgroundAlbumLogicTest::testIntervalMs);
@@ -296,6 +297,37 @@ public final class BackgroundAlbumLogicTest {
         }
         if (!a.equals(BackgroundAlbumLogic.nextHash(Collections.singletonList(a), a))) {
             throw new AssertionError("singleton");
+        }
+    }
+
+    private static void testNextHashAfter() {
+        String a = hash('a');
+        String b = hash('b');
+        String c = hash('c');
+        List<String> hashes = Arrays.asList(a, b, c);
+        if (!b.equals(BackgroundAlbumLogic.nextHashAfter(hashes, a))) {
+            throw new AssertionError("a -> b");
+        }
+        if (!c.equals(BackgroundAlbumLogic.nextHashAfter(hashes, b))) {
+            throw new AssertionError("b -> c");
+        }
+        if (BackgroundAlbumLogic.nextHashAfter(hashes, c) != null) {
+            throw new AssertionError("no wrap");
+        }
+        if (BackgroundAlbumLogic.nextHashAfter(hashes, null) != null) {
+            throw new AssertionError("missing current");
+        }
+        if (BackgroundAlbumLogic.nextHashAfter(hashes, hash('d')) != null) {
+            throw new AssertionError("unknown current");
+        }
+        if (BackgroundAlbumLogic.nextHashAfter(Collections.<String>emptyList(), a) != null) {
+            throw new AssertionError("empty");
+        }
+        if (BackgroundAlbumLogic.nextHashAfter(Collections.singletonList(a), a) != null) {
+            throw new AssertionError("singleton");
+        }
+        if (BackgroundAlbumLogic.nextHashAfter(null, a) != null) {
+            throw new AssertionError("null list");
         }
     }
 
